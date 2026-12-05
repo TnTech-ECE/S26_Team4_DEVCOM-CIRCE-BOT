@@ -946,4 +946,146 @@ Additional experimentation is necessary to evaluate payload capacity, outdoor te
 Based on the currently available experimental results, the Rover Zero platform remains a suitable candidate for the CIRCE drivetrain subsystem. The completed experiments demonstrate that the drivetrain satisfies several of the original functional design requirements. However, complete verification of the drivetrain subsystem cannot be established until the remaining experimental requirements have been evaluated.
 
 
- 
+# Experimental Analysis — Power Subsystem
+
+## Experiment 1: Constructing Power Subsystem
+
+### Purpose and Justification
+The purpose of this experiment was to validate proper installation of CIRCE's power subsystem during operation by incorporating subsystems together, as well as monitoring the power system. This includes the physical robot (CirceBot), the path-planning software with a hardline communication interface (CirceSoft), and the incorporation of the Mechanical team’s cable spooling system. The power subsystem is the skeleton of CirceBot; therefore, it must supply stable and effective power to each subsystem including drivetrain and motors, SBC and MCU system, sensors, and the cable laying spooling system. Also, keeping every connection added to the robot modular, allowing the robot to be reverted to its original platform system for future projects.
+
+The absolute critical specification from the sponsor, DEVCOM, for the power subsystem required the CirceBot to operate during deployment for a minimum of 20 minutes. Following the request, the system is designed as a derated system, focusing on significantly improved reliability and extended lifespan. Reducing stress to the system lowers the rate of insulation degradation, a possible issue of it overheating from an extended amount of time, and component failure. Designing a derated system allows for repeated performance testing, enhanced safety, less stress on budget, and system stability. Makes power not a bottleneck.
+
+A secondary specification is signal voltage be evenly and clearly distributed between each subsystem, so that data can be recorded accurately from each electronic incorporated into CirceBot. Electrolytic and ceramic capacitors were used to aid in subsystem integration. By adding the Electrolytic capacitor right after the voltage rail, big energy changes will be absorbed by the capacitor, mitigating the effects of the brownout. Ceramic capacitors were chosen to reduce the voltage ripple caused by the converters, and they are implemented right in front of connections to each sensitive electronic on the converter rails.
+
+Another specification that was added to the list of specifications from DEVCOM was the incorporation of an emergency E-STOP button for the robot. The previous team did not add an E-STOP to their design, so this addition was added later in the design phase of project. DEVCOM requested that the E-STOP shut off power supplied to the motor controller located within CirceBot. Keeping the power distributed to the sensitive electronics separate from the button, so data can keep being transmitted between CirceSoft and the robot. In addition, there are two separate Lipo batteries with their own BMSs powering both the motor controller for CirceBot and the sensitive electronics mounted onto the robot separately. The BMSs ensures the safety, efficiency, and longevity of the battery packs by monitoring, protecting, and balancing the four voltage cells within each battery. Also, incorporating two reverse polarity protectors for each BMS circuit to protect the electrical components throughout from incorrect power polarity.
+
+During full system integration, several additions had to be made to the power subsystem. After closely looking at the data sheet of the relay coil used for the E-STOP circuit, the relay coil input voltage must be greater than 7.5 volts to energize. Therefore, this requires adding a buck converter with a potentiometer to tune the output converter voltage to the 7.5 threshold. The relay uses two separate circuits to function. One circuit energizes the relay, indicated with a clicking noise, powering the second circuit. The second load circuit of the relay coil allows current to flow through it. This design requires a specific boot up sequence for CirceBot, requiring the electronics circuit to be powered first followed by the motor controller circuit.
+
+Another addition to the power subsystem design includes two signal isolators to transmit UART communication between the BMSs and the Teensy. When the power subsystem was completely installed, the sensitive electronics cycled power through the UART cables that were connected to the micro-controller causing an accidental shared ground between the BMSs and the Teensy. This effectively prevents the BMS from operating as a shunt resistor when the circuit is powered off. The ISO654x provides galvanic isolation, allowing UART signals to pass between the BMSs and the Teensy without creating a direct electrical connection between their ground references \[1\]. These isolator chips need to be powered by the same voltage that is coming from the BMS UART to the Teensy. Another buck converter is implemented to step down the power connection from the UART cables (VGPS) to 3.3 volts to connect to the isolator chips, before connecting to the Teensy 3.3 volt rail.
+
+### Detailed Procedure
+- Set up
+
+Place the two fully charged batteries into the battery holder for them to be wired into the BMSs that are located toward the center of the top platform of the robot. The two BMSs that are installed into CirceBot accordingly, are labeled properly for which circuit they belong to, the BMS mounted closest to the front of the robot is the one connected to the electronics circuit and the BMS mounted on the other side is connected to the motor controller circuit. The labeling of the BMSs is crucial for proper data to be collected from the robot. Each BMS has premade, labeled, connectors for easy connection from battery voltage cells to BMS voltage cells.
+
+There are WAGO connectors labeled to the respected load from each BMS. Make sure to check the label of the WAGO matches the label of the BMS (for example, Electronics BMS connected to 5V Electronics Buck Vout). Most of the power subsystem’s wiring was installed inside the chassis of the robot, leaving only two WAGO connectors to check and verify before going forward in the procedure. If the entire robot is stripped and needs to be rewired or needs to be installed onto a different robot, the wiring diagram is listed at the end of the document to use as a reference.
+
+Replace the top cover of the PI 5 and Teensy to the 3D printed sensitive electronic housing, make sure the connections are made from the isolator chips to the Teensy, and check connections.
+
+- Initialize
+
+Each BMS has an indicator button connected to them to cycle power from the batteries, through them, to the load of their circuits. Proceed to press the left button on the side of the housing to cycle power to the electronics, wait a few seconds, then press the button to its right cycling power to the motor controller and spooling system. Two red lights should illuminate from the buttons, and the PI 5 fan should be spinning, indicating the electronics circuit is powered on and operating normally and the motor controller and stepper motor drivers should be illuminating as well, indicating the motor controller circuit is operating normally as well.
+
+- Monitor system
+
+Press the power button on the PI 5 to cycle power, establishing communication connection between the rest of the sensitive electronics (Teensy, Lidar, and Depth Camera). View the ROS program to access the UART data recording the BMS voltage package, temperature (°C), current draw, current capacity, battery percentage, and each individual voltage cell level. This data is retrieved by exporting the ROS bag information to excel spreadsheets after CirceBot runtime.
+
+### Expected Results
+- The two BMS lights shall turn on, indicating the power system boots up properly during its sequence.
+
+- Pi 5 powers up correctly, Teensy should follow with a flashing LED light.
+
+- The lidar should spin up then stop indicating it is receiving power on boot up.
+
+- The two BMSs shall communicate the state of charge (%), battery health voltage, current draw, power draw, and battery temperature from the two batteries on ROS.
+
+### Actual Results
+| Battery          | BMS UART connection | State of Charge | Battery pack voltage | Current draw | Power draw | Battery Temperature |
+|------------------|---------------------|-----------------|----------------------|--------------|------------|---------------------|
+| Electronics      | Successful          | 83%             | 15.81 V              | 0.8 A        | 13 W       | 25 °C               |
+| Motor Controller | Successful          | 90%             | 16.33 V              | 0.32 A       | 5 W        | 23 °C               |
+
+*Table 1 data captured from ROS Program*
+
+### Interpretation and Conclusion
+This experiment demonstrates that the power system designed for CirceBot is functional, safe, and reliable indicated by the data gathered from the two BMSs. The subsystem is working as intended monitoring the status of its circuitry and providing power to the rest of the subsystems. Overall, this experiment was a success.
+
+## Experiment 2: Testing Sensitive Electronics and Motor Controller Runtime
+
+### Purpose and Justification
+The purpose of this experiment was to test the life of the battery powering the sensitive electronic circuit, as well as the battery powering the motor controller circuit. This experiment tested the runtime specification given to us from DEVCOM stating CirceBot shall operate for at least 20 minutes during deployment. This request gives a good time frame of how long it should take for the robot to traverse Tennessee terrain, laying all the 100 meters of ethernet cable behind it.
+
+### Detailed Procedure
+- Set up/Initialize
+
+  - Power on the two BMSs and power on the Pi 5
+
+  - View the status of the two isolated circuits from ROS, making sure the power subsystem is stable and operating accordingly during idle.
+
+- Test runtime
+
+  - Assign the waypoint for CirceBot and monitor the two BMSs during operation.
+
+  - Extract ROS bag data from the program after the test run.
+
+### Expected Result
+- The sensitive electronics receive the power needed to carry out their task during operation.
+
+- The motor controller circuit receives sufficient power to advance CirceBot to its targeted location, while also providing sufficient power to the stepper motors unraveling and laying the ethernet cable behind it.
+
+### Actual Results
+| Elasped Time (s) | Pack Voltage (V) | Temperature (°C) | Current (A) | SOC (%) |
+|------------------|------------------|------------------|-------------|---------|
+| 0.99             | 14.90            | 24               | -0.80       | 42      |
+| 1.99             | 14.90            | 24               | -0.80       | 42      |
+| 2.99             | 14.90            | 24               | -0.72       | 42      |
+| 3.99             | 14.90            | 24               | -0.72       | 42      |
+| 4.99             | 14.90            | 24               | -0.80       | 42      |
+
+*Table 2: Sensitive Electronic BMS Data*
+
+| Elasped Time (s) | Pack Voltage (V) | Temperature (°C) | Current (A) | SOC (%) |
+|------------------|------------------|------------------|-------------|---------|
+| 0.99             | 15.61            | 24               | -0.24       | 75      |
+| 1.99             | 15.61            | 24               | -0.16       | 75      |
+| 2.99             | 15.60            | 24               | -0.24       | 75      |
+| 3.99             | 15.60            | 24               | -0.32       | 75      |
+| 4.99             | 15.60            | 24               | -0.32       | 75      |
+
+*Table 3: Motor Controller BMS Data*
+
+![Figure 1: Sensitive Electronics Current Draw vs. Time](images/sensitiveEDraw.png)
+
+*Figure 1: Sensitive Electronics Current Draw vs. Time*
+
+![Figure 2: Motor Controller Current Draw vs. Time](images/motorCDraw.png)
+
+*Figure 2: Motor Controller Current Draw vs. Time*
+
+- Electronics draw 0.62 ± 0.07 A, about 9.7 hr runtime, 29× the 20-minute requirement
+
+- Motors draw 1.28 ± 0.03 A, about 4 hr runtime, 12× the 20-minute requirement
+
+### Interpretation and Conclusion
+The tables listed above are examples of data gathered from the first five seconds of the BMSs being powered on during a runtime experiment. They were extracted from ROS bags and then converted into an excel spreadsheet. Some of the spreadsheets have hundreds of rows of data, allowing for a great approximation of the total runtime for each battery across multiple test runs. Based on the approximation collected from the data, the experiment demonstrates the derated design for the CirceBot power subsystem exceeds the 20 minute runtime. Both Figure 1 and Figure 2 show the relationship between the amount of current being discharged from the batteries over certain periods of time. Specifically Figure 2 is helpful to see the moments in time when the robot was drawing current to move and when it stopped and sat idle. Essentially using it as a cross-reference to observe if UART data is being monitored correctly from the BMSs to the Pi 5.
+
+The experiment met the specification issued by DEVCOM and exceeded it. This allowed the team to conduct multiple experiments at a time and decreasing the downtime of taking the batteries out of CirceBot, charging them, and then putting them back. For example, each battery took a little over an hour to charge from an almost depleted state. All values were well within the specifications for the power subsystem.
+
+### Power success Criteria
+Created a power subsystem for CirceBot that prevented any kind of damage to the robot and/or to the people around it. Kept the installment of the system modular, allowing for easy removal of the CirceBot design and reverting it back to the platform robot that the team started with. Met and exceeded the runtime specification for the subsystem, also incorporating a system to monitor the state and health of the power system. Performing preventative maintenance on the robot as the creation of CirceBot developed over the semester.
+
+### Results
+
+**Fully met**
+
+### Future Improvements
+- Wire and cable management was a repetitive issue when constructing and de-constructing CirceBot, as well as trouble shooting.
+
+- The implementation of a PCB power system board would reduce the amount of wires taking up the limited space on the robot, and make trouble shooting easier.
+
+![Figure 3: Updated Sensitive Electronic Circuit](images/updatedSensECircuit.png)
+
+*Figure 3: Updated Sensitive Electronic Circuit*
+
+![Figure 4: Updated Motor Controller Circuit](images/updatedMotorCCircuit.png)
+
+*Figure 4: Updated Motor Controller Circuit*
+
+![Figure 5: Schematic layout for isolator chips](images/schemIsoChips.png)
+
+*Figure 5: Schematic layout for isolator chips*
+
+## References
+
+\[1\] Pololu, “ISO6541 4-Channel Digital Isolator Carrier, 3/1, Default High, Functional Isolation,” *Pololu*, Item \#5742. \[Online\]. Available: <https://www.pololu.com/product/5742>. \[Accessed: Dec. 2, 2026\].
+
