@@ -1044,11 +1044,11 @@ The purpose of this experiment was to test the life of the battery powering the 
 
 *Table 3: Motor Controller BMS Data*
 
-![Figure 1: Sensitive Electronics Current Draw vs. Time](images/sensitiveEDraw.png)
+![Figure 1: Sensitive Electronics Current Draw vs. Time](EA_Power_images/sensitiveEDraw.png)
 
 *Figure 1: Sensitive Electronics Current Draw vs. Time*
 
-![Figure 2: Motor Controller Current Draw vs. Time](images/motorCDraw.png)
+![Figure 2: Motor Controller Current Draw vs. Time](EA_Power_images/motorCDraw.png)
 
 *Figure 2: Motor Controller Current Draw vs. Time*
 
@@ -1073,15 +1073,15 @@ Created a power subsystem for CirceBot that prevented any kind of damage to the 
 
 - The implementation of a PCB power system board would reduce the amount of wires taking up the limited space on the robot, and make trouble shooting easier.
 
-![Figure 3: Updated Sensitive Electronic Circuit](images/updatedSensECircuit.png)
+![Figure 3: Updated Sensitive Electronic Circuit](EA_Power_images/updatedSensECircuit.png)
 
 *Figure 3: Updated Sensitive Electronic Circuit*
 
-![Figure 4: Updated Motor Controller Circuit](images/updatedMotorCCircuit.png)
+![Figure 4: Updated Motor Controller Circuit](EA_Power_images/updatedMotorCCircuit.png)
 
 *Figure 4: Updated Motor Controller Circuit*
 
-![Figure 5: Schematic layout for isolator chips](images/schemIsoChips.png)
+![Figure 5: Schematic layout for isolator chips](EA_Power_images/schemIsoChips.png)
 
 *Figure 5: Schematic layout for isolator chips*
 
