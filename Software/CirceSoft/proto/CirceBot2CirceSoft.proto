@@ -1,0 +1,176 @@
+// Uplink: CirceBot -> CirceSoft (ground station).
+// Single source of truth for both sides; regenerate the *_pb2.py files after any change.
+// Fields 30+ were added for the real robot. Old readers ignore them (proto3).
+syntax="proto3";
+
+package circe.protocol;
+
+// All telemetry messages sent from CirceBot to CirceSoft.
+message CirceBot2CirceSoft {
+  uint64 sequence_number = 1;
+  int64 timestamp_unix_ms = 2;
+
+  // Map frame: metres from where the rover started (see Waypoint in the downlink proto).
+  RobotPosition current_position = 10;
+  // Same frame as current_position.
+  RobotVelocity current_velocity = 11;
+
+  // Degrees clockwise from the map +y axis (0 = +y, 90 = +x). Relative to the start pose:
+  // the rover has no compass, so this is NOT a true-north heading.
+  double heading_deg = 12;
+
+  // Remaining deployable cable in meters. Only meaningful when cable_valid is true.
+  double cable_remaining_m = 13;
+
+  // Range: 0.0 to 100.0 percent. Only meaningful when battery_valid is true.
+  double battery_percent = 14;
+
+  // Zero means no reported error. The worst current ERROR, squeezed into this short list;
+  // warnings are not shown here. circe_error_code and active_errors below carry the detail.
+  RobotErrorCode error_code = 15;
+  string error_message = 16;
+
+  GPSStatus gps_status = 17;
+  NavigationStatus navigation_status = 18;
+  CableDispenseStatus cable_dispense_status = 19;
+
+  uint64 active_path_id = 20;
+  // Last waypoint REACHED in the current mission (0 = none yet).
+  uint64 current_waypoint_id = 21;
+
+  // used to calculate latency using RTT
+  double round_trip_time_ms = 22;
+
+  // ---- added for the real robot ------------------------------------------------------
+
+  // Worst active CIRCE error code, warnings included (0x00-0xFF, see
+  // circe_error_codes/README.md). 0 = none.
+  uint32 circe_error_code = 30;
+  // Every warning and error the robot is reporting right now, worst first.
+  repeated ActiveError active_errors = 31;
+  // Overall robot health from the diagnostics aggregator. DIAG_STALE = no report.
+  DiagnosticLevel diagnostics_level = 32;
+
+  NavProgress nav_progress = 33;
+
+  // False = no fresh reading; show "no data" instead of the number.
+  bool battery_valid = 34;
+  double battery_voltage_v = 35;
+  bool cable_valid = 36;
+
+  // The hardware e-stop button or the motor driver's soft e-stop is latched.
+  bool estop_active = 37;
+
+  // ---- load-then-start, command results, link counters -------------------------------
+
+  // Path (or single waypoint, id 0) the rover is holding until it gets a StartCommand.
+  // Only non-zero while navigation_status is NAVIGATION_READY.
+  uint64 loaded_path_id = 38;
+  uint32 loaded_waypoint_count = 39;
+
+  // What happened to the most recent command that needed a decision (load, start, stop).
+  CommandResult last_command = 40;
+
+  // Link quality as the robot sees it, counted over the whole run of this connection.
+  // downlink_missing: command-stream sequence numbers that never arrived (spec: < 1 %).
+  uint64 downlink_received = 41;
+  uint64 downlink_missing = 42;
+}
+
+// Answer to a command: lets the operator see WHY a start was refused.
+message CommandResult {
+  uint64 command_sequence = 1;  // sequence_number of the CirceSoft2CirceBot that carried it
+  string command = 2;           // "next_position", "planned_path", "start", "stop"
+  bool accepted = 3;
+  string reason = 4;            // empty when accepted
+}
+
+message RobotPosition {
+  // Position in the project's chosen world coordinate frame.
+  double x_m = 1;
+  double y_m = 2;
+  double z_m = 3;
+}
+
+message RobotVelocity {
+  // Velocity components in meters per second.
+  double vx_mps = 1;
+  double vy_mps = 2;
+  double vz_mps = 3;
+}
+
+enum RobotErrorCode {
+  ERROR_NONE = 0;
+  ERROR_UNKNOWN = 1;
+  ERROR_GPS_UNAVAILABLE = 2;
+  ERROR_NAVIGATION_FAILED = 3;
+  ERROR_CABLE_DISPENSER = 4;
+  ERROR_LOW_BATTERY = 5;
+  ERROR_MOTOR_FAILURE = 6;
+  ERROR_COMMUNICATION_FAILURE = 7;
+}
+
+message GPSStatus {
+  // The GPS switch was on for this run. When false the rover navigates without GPS and
+  // the fields below are not meaningful.
+  bool gps_enabled = 1;
+  bool gps_fix_valid = 2;
+
+  // Latest (or last known, see gps_ever_fixed) GPS reading from the receiver.
+  double latitude_deg = 3;
+  double longitude_deg = 4;
+  double altitude_m = 5;
+
+  // Last position the receiver ever reported, kept when the fix is lost (spec: "last known
+  // GPS coordinates"). latitude/longitude/altitude above hold it. False = never had a fix,
+  // so 0, 0 means "nothing yet", not the Gulf of Guinea.
+  bool gps_ever_fixed = 6;
+  // Seconds since that position was updated. 0 while the fix is live.
+  double gps_fix_age_s = 7;
+}
+
+enum NavigationStatus {
+  NAVIGATION_IDLE = 0;
+  NAVIGATION_FOLLOWING_PATH = 1;
+  NAVIGATION_MOVING_TO_WAYPOINT = 2;
+  NAVIGATION_DESTINATION_REACHED = 3;
+  NAVIGATION_STOPPED = 4;
+  NAVIGATION_FAILED = 5;
+  // Waypoints are loaded and the rover is waiting for a StartCommand.
+  NAVIGATION_READY = 6;
+}
+
+enum CableDispenseStatus {
+  CABLE_STATUS_UNKNOWN = 0;
+  CABLE_NOT_DISPENSING = 1;
+  CABLE_DISPENSING = 2;
+  CABLE_DISPENSE_FAULT = 3;
+}
+
+// Same numbers as ROS diagnostic_msgs/DiagnosticStatus levels.
+enum DiagnosticLevel {
+  DIAG_OK = 0;
+  DIAG_WARN = 1;
+  DIAG_ERROR = 2;
+  DIAG_STALE = 3;
+}
+
+// One warning or error from the robot's health monitor.
+message ActiveError {
+  uint32 code = 1;               // CIRCE error code, e.g. 0x14 = 20
+  string name = 2;               // e.g. "LIDAR_RAW_NO_DATA"
+  DiagnosticLevel severity = 3;
+  string source = 4;             // which check raised it, e.g. "Lidar raw scan"
+  string message = 5;            // detail, e.g. "no messages on /scan_raw"
+}
+
+// Nav2 progress toward target_waypoint_id. All zero when no mission is running.
+message NavProgress {
+  double distance_remaining_m = 1;  // along the planned route to target_waypoint_id
+  double eta_s = 2;                 // 0 = unknown (e.g. the rover is not moving)
+  uint32 recoveries = 3;            // Nav2 recovery behaviours used so far in this mission
+  double navigation_time_s = 4;     // time since the mission started
+  uint64 target_waypoint_id = 5;    // waypoint the rover is driving to now
+  uint32 waypoints_remaining = 6;   // including the target
+  string failure_reason = 7;        // why navigation_status is FAILED or STOPPED
+}
