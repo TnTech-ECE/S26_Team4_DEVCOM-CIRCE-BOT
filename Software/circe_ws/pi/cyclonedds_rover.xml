@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- CIRCE copy of /etc/cyclonedds/rover.xml, the Pi's normal DDS config (CYCLONEDDS_URI in
+     /etc/environment and ~/.bashrc). Field setup since 2026-11-19: loopback + the laptop
+     cable only, so ROS runs the same with or without Wi-Fi.
+       - lo: every node on the Pi talks to every other one here (lo-multicast.service).
+       - eth0: laptop on the direct cable (RViz). The Pi keeps 192.168.50.2 on it with no
+         cable in (pi/90-circe-eth0.conf), so the cable can go in before or after a launch.
+       - No wlan0: a launch started on Wi-Fi would keep a dead interface once the rover
+         drives out of range. The Pi still uses Wi-Fi for SSH, Tailscale and internet; only
+         ROS stays off it. RViz from afar: pi/cyclonedds_tailscale.xml.
+       - The 10MB buffer needs the sysctl from pi/dds_buffers.sh; never
+         copy this file to a machine without it, or every node aborts at startup.
+     ~/rover_install_scripts_ros2/setup_rover.sh rewrites rover.xml (adding wlan0 back and
+     dropping the buffer block). Restore after it, then restart ROS:
+       sudo cp ~/circe_ws/pi/cyclonedds_rover.xml /etc/cyclonedds/rover.xml && ros2 daemon stop -->
+<CycloneDDS xmlns="https://cdds.io/config">
+  <Domain Id="any">
+    <General>
+      <Interfaces>
+        <NetworkInterface name="lo" multicast="true"/>
+        <NetworkInterface name="eth0" presence_required="false"/>
+      </Interfaces>
+    </General>
+    <!-- Room for 100 ROS processes on the Pi (2026-11-29). rmw_cyclonedds_cpp otherwise
+         caps it at 32 (ParticipantIndex auto, MaxAutoParticipantIndex 32). The full
+         bringup is ~30 processes, so the ros2 daemon plus one "ros2 topic echo" filled it:
+         cable_mission (started last) died with "rmw_create_node: failed to create domain",
+         and ros2 commands failed with "Failed to find a free participant index". -->
+    <Discovery>
+      <ParticipantIndex>auto</ParticipantIndex>
+      <MaxAutoParticipantIndex>100</MaxAutoParticipantIndex>
+    </Discovery>
+    <!-- circe: dds_buffers.sh -->
+    <Internal>
+      <SocketReceiveBufferSize min="10MB"/>
+    </Internal>
+  </Domain>
+</CycloneDDS>

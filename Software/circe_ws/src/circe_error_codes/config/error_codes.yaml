@@ -1,0 +1,516 @@
+# CIRCE error codes: the ONE place codes are defined.
+#
+# After editing, regenerate the Python module, C header and reference table:
+#     python3 scripts/generate_error_codes.py
+# and commit this file together with the generated ones. The generator refuses a table
+# with a duplicate or bad entry; add --check to see if the generated files are stale.
+#
+# Codes are one byte, 0x00-0xFF. The upper hex digit is the subsystem (table below),
+# so 0x1_ is always the lidar and 0x8_ is always safety.
+#
+# Fields:
+#   code      0x00-0xFF; upper digit must be a subsystem listed below
+#   name      UPPER_SNAKE_CASE, unique. Code uses the name, never the number.
+#   severity  OK | WARN | ERROR. The diagnostics level this code is reported at.
+#   status    active  = something reports it today
+#             planned = defined, not reported yet (waiting on hardware or new checks)
+#   summary   what the code means, one short line
+#   cause     the usual reasons
+#   check     what to look at first
+#
+# Rate checks in circe_diagnostics/config/health_monitor.yaml pick their codes by PREFIX
+# (code_prefix): PREFIX_RATE_LOW and PREFIX_NO_DATA, plus PREFIX_STABLE if it exists.
+#
+# Never reuse a number for a different meaning. Retire a code by setting status to
+# planned and saying so in summary, or leave a gap.
+
+subsystems:
+  0x0: General
+  0x1: Lidar
+  0x2: Camera and IMU
+  0x3: Motor controller
+  0x4: SLAM, EKF and TF
+  0x5: Navigation
+  0x6: Computer (Pi)
+  0x7: Teensy link
+  0x8: Safety
+  0x9: Cable spool
+  0xA: Battery
+  0xB: GPS
+  0xC: Ultrasonic
+  # 0xD-0xF reserved
+
+codes:
+  # ---- 0x0_ General ----
+  - code: 0x00
+    name: NONE
+    severity: OK
+    status: active
+    summary: "No error."
+    cause: ""
+    check: ""
+  - code: 0x01
+    name: CHECK_MISCONFIGURED
+    severity: ERROR
+    status: active
+    summary: "A health check is set up wrong."
+    cause: "Bad value in health_monitor.yaml."
+    check: "The status message names the setting. Fix it and restart."
+  - code: 0x02
+    name: CHECK_READ_FAILED
+    severity: WARN
+    status: active
+    summary: "A health check can't read its data."
+    cause: "Permission problem or a missing system file."
+    check: "The status message has the error. Run: groups (look for video)."
+
+  # ---- 0x1_ Lidar ----
+  - code: 0x10
+    name: LIDAR_CONNECTED
+    severity: OK
+    status: active
+    summary: "Lidar is plugged in."
+    cause: ""
+    check: ""
+  - code: 0x11
+    name: LIDAR_DISCONNECTED
+    severity: ERROR
+    status: active
+    summary: "Lidar is not plugged in."
+    cause: "USB cable out or no power."
+    check: "ls -l /dev/rplidar; the USB cable."
+  - code: 0x12
+    name: LIDAR_RAW_STABLE
+    severity: OK
+    status: active
+    summary: "Raw scan rate is normal."
+    cause: ""
+    check: ""
+  - code: 0x13
+    name: LIDAR_RAW_RATE_LOW
+    severity: WARN
+    status: active
+    summary: "Raw scan rate is too low."
+    cause: "Weak USB power or a bad cable."
+    check: "ros2 topic hz /scan_raw."
+  - code: 0x14
+    name: LIDAR_RAW_NO_DATA
+    severity: ERROR
+    status: active
+    summary: "No raw scans."
+    cause: "Driver crashed or the lidar is not spinning."
+    check: "ros2 node list | grep rplidar."
+  - code: 0x15
+    name: LIDAR_MASKED_STABLE
+    severity: OK
+    status: active
+    summary: "Masked scan rate is normal."
+    cause: ""
+    check: ""
+  - code: 0x16
+    name: LIDAR_MASKED_RATE_LOW
+    severity: WARN
+    status: active
+    summary: "Masked scan rate is too low."
+    cause: "Usually follows a low raw scan rate (0x13)."
+    check: "ros2 topic hz /scan."
+  - code: 0x17
+    name: LIDAR_MASKED_NO_DATA
+    severity: ERROR
+    status: active
+    summary: "No masked scans."
+    cause: "scan_sector_filter is not running."
+    check: "ros2 node list | grep scan_sector_filter."
+  - code: 0x18
+    name: LIDAR_FILTERED_STABLE
+    severity: OK
+    status: active
+    summary: "Filtered scan rate is normal."
+    cause: ""
+    check: ""
+  - code: 0x19
+    name: LIDAR_FILTERED_RATE_LOW
+    severity: WARN
+    status: active
+    summary: "Filtered scan rate is too low."
+    cause: "Follows 0x13 or 0x16, or the filter is short of CPU."
+    check: "ros2 topic hz /scan_filtered."
+  - code: 0x1A
+    name: LIDAR_FILTERED_NO_DATA
+    severity: ERROR
+    status: active
+    summary: "No filtered scans."
+    cause: "scan_pitch_filter is not running, or /scan is down (0x17)."
+    check: "ros2 node list | grep scan_pitch_filter."
+
+  # ---- 0x2_ Camera and IMU ----
+  - code: 0x20
+    name: CAMERA_CONNECTED
+    severity: OK
+    status: active
+    summary: "Camera is plugged in."
+    cause: ""
+    check: ""
+  - code: 0x21
+    name: CAMERA_DISCONNECTED
+    severity: ERROR
+    status: active
+    summary: "Camera is not plugged in."
+    cause: "USB cable out."
+    check: "lsusb | grep 8086; the USB 3 cable."
+  - code: 0x22
+    name: CAMERA_STABLE
+    severity: OK
+    status: active
+    summary: "Camera rate is normal."
+    cause: ""
+    check: ""
+  - code: 0x23
+    name: CAMERA_RATE_LOW
+    severity: WARN
+    status: active
+    summary: "Camera rate is too low."
+    cause: "USB 2 link, or the Pi is overloaded."
+    check: "lsusb -t (camera should show 5000M)."
+  - code: 0x24
+    name: CAMERA_NO_DATA
+    severity: ERROR
+    status: active
+    summary: "No camera frames."
+    cause: "Driver crashed, or the stock rover-realsense service holds the camera."
+    check: "systemctl status rover-realsense; ros2 topic hz /camera/camera/depth/camera_info."
+  - code: 0x25
+    name: IMU_RAW_STABLE
+    severity: OK
+    status: active
+    summary: "Raw IMU rate is normal."
+    cause: ""
+    check: ""
+  - code: 0x26
+    name: IMU_RAW_RATE_LOW
+    severity: WARN
+    status: active
+    summary: "Raw IMU rate is too low."
+    cause: "USB bandwidth or IMU rate settings."
+    check: "ros2 topic hz /camera/camera/imu."
+  - code: 0x27
+    name: IMU_RAW_NO_DATA
+    severity: ERROR
+    status: active
+    summary: "No raw IMU data."
+    cause: "Camera is down (0x24) or the gyro/accel streams are off."
+    check: "enable_gyro and enable_accel in realsense_d456.yaml."
+  - code: 0x28
+    name: IMU_FUSED_STABLE
+    severity: OK
+    status: active
+    summary: "Fused IMU rate is normal."
+    cause: ""
+    check: ""
+  - code: 0x29
+    name: IMU_FUSED_RATE_LOW
+    severity: WARN
+    status: active
+    summary: "Fused IMU rate is too low."
+    cause: "Follows 0x26, or imu_fusion.py is short of CPU."
+    check: "ros2 topic hz /imu/data."
+  - code: 0x2A
+    name: IMU_FUSED_NO_DATA
+    severity: ERROR
+    status: active
+    summary: "No fused IMU data."
+    cause: "imu_fusion.py or the BNO055 driver is not running."
+    check: "ros2 node list; ros2 topic hz /imu/data."
+  - code: 0x2B
+    name: IMU_ATTITUDE_STABLE
+    severity: OK
+    status: active
+    summary: "IMU attitude rate is normal."
+    cause: ""
+    check: ""
+  - code: 0x2C
+    name: IMU_ATTITUDE_RATE_LOW
+    severity: WARN
+    status: active
+    summary: "IMU attitude rate is too low."
+    cause: "Follows 0x26, or imu_fusion.py is short of CPU."
+    check: "ros2 topic hz /imu/attitude."
+  - code: 0x2D
+    name: IMU_ATTITUDE_NO_DATA
+    severity: ERROR
+    status: active
+    summary: "No IMU attitude data."
+    cause: "imu_fusion.py is not running."
+    check: "ros2 node list | grep imu_fusion."
+
+  # ---- 0x3_ Motor controller ----
+  - code: 0x30
+    name: MOTOR_USB_GOOD
+    severity: OK
+    status: active
+    summary: "USB link is good."
+    cause: ""
+    check: ""
+  - code: 0x31
+    name: MOTOR_RATE_LOW
+    severity: WARN
+    status: active
+    summary: "Controller rate is too low."
+    cause: "Serial link dropping data, or the Pi is overloaded."
+    check: "ros2 topic hz /odometry/wheels."
+  - code: 0x32
+    name: MOTOR_DISCONNECTED
+    severity: ERROR
+    status: active
+    summary: "Controller is disconnected."
+    cause: "USB cable out or the rover base is off."
+    check: "ls -l /dev/rover-control; rover power."
+  - code: 0x33
+    name: MOTOR_NO_DATA
+    severity: ERROR
+    status: active
+    summary: "USB is connected but no data arrives."
+    cause: "Driver crashed, or the stock roverrobotics service holds the port."
+    check: "systemctl status roverrobotics; ros2 topic hz /odometry/wheels."
+
+  # ---- 0x4_ SLAM, EKF and TF ----
+  - code: 0x40
+    name: MAP_RATE_LOW
+    severity: WARN
+    status: active
+    summary: "Map publishing is too slow."
+    cause: "SLAM is short of CPU, or map_update_interval changed."
+    check: "ros2 topic hz /map."
+  - code: 0x41
+    name: MAP_NO_DATA
+    severity: ERROR
+    status: active
+    summary: "Map is not publishing."
+    cause: "slam_toolbox is not active."
+    check: "ros2 lifecycle get /slam_toolbox."
+  - code: 0x42
+    name: ODOM_RATE_LOW
+    severity: WARN
+    status: active
+    summary: "Odometry publishing is too slow."
+    cause: "The Pi is overloaded, or EKF inputs are late."
+    check: "ros2 topic hz /odometry/filtered."
+  - code: 0x43
+    name: ODOM_NO_DATA
+    severity: ERROR
+    status: active
+    summary: "Odometry is not publishing."
+    cause: "EKF is not running or has no inputs (0x33, 0x2A)."
+    check: "ros2 node list | grep ekf."
+  - code: 0x44
+    name: TF_MAP_ODOM_RATE_LOW
+    severity: WARN
+    status: active
+    summary: "map -> odom is too slow."
+    cause: "The Pi is overloaded, or transform_publish_period changed."
+    check: "ros2 run tf2_ros tf2_echo map odom."
+  - code: 0x45
+    name: TF_MAP_ODOM_MISSING
+    severity: ERROR
+    status: active
+    summary: "map -> odom is missing."
+    cause: "slam_toolbox is not active or has no scans (0x1A)."
+    check: "ros2 lifecycle get /slam_toolbox."
+  - code: 0x46
+    name: TF_ODOM_BASE_MISSING
+    severity: ERROR
+    status: active
+    summary: "odom -> base_link is missing."
+    cause: "EKF is down (0x43) or publish_tf is off."
+    check: "publish_tf in localization_ekf.yaml."
+  - code: 0x47
+    name: TF_SENSOR_MISSING
+    severity: ERROR
+    status: active
+    summary: "A sensor transform is missing."
+    cause: "robot_state_publisher is not running."
+    check: "ros2 node list | grep robot_state_publisher."
+
+  # ---- 0x5_ Navigation ----
+  - code: 0x50
+    name: NAV2_STOPPED
+    severity: ERROR
+    status: active
+    summary: "Nav2 has shut down or a server is down."
+    cause: "A server crashed or failed to activate."
+    check: "The first 'Failed to activate' line in the bringup log."
+  - code: 0x51
+    name: NAV2_GOAL_ABORTED
+    severity: ERROR
+    status: active
+    summary: "Nav2 aborted the goal; shows the reason."
+    cause: "No path found, or the rover got stuck."
+    check: "The reason in the status; RViz costmaps."
+  - code: 0x52
+    name: NAV2_CONTROLLER_RATE_LOW
+    severity: WARN
+    status: active
+    summary: "Controller is missing its rate."
+    cause: "The Pi is overloaded, or a recovery is running."
+    check: "ros2 topic hz /cmd_vel_nav."
+  - code: 0x53
+    name: NAV2_PLANNER_RATE_LOW
+    severity: WARN
+    status: active
+    summary: "Planner is missing its rate."
+    cause: "Planning is slow, or a recovery is running."
+    check: "ros2 topic hz /plan."
+  - code: 0x54
+    name: NAV2_LOCAL_COSTMAP_RATE_LOW
+    severity: WARN
+    status: active
+    summary: "Local costmap is missing its rate."
+    cause: "The Pi is overloaded."
+    check: "ros2 topic hz /local_costmap/costmap."
+  - code: 0x55
+    name: NAV2_GLOBAL_COSTMAP_RATE_LOW
+    severity: WARN
+    status: active
+    summary: "Global costmap is missing its rate."
+    cause: "The Pi is overloaded."
+    check: "ros2 topic hz /global_costmap/costmap."
+
+  # ---- 0x6_ Computer (Pi) ----
+  - code: 0x60
+    name: HOST_POWER_LOW
+    severity: ERROR
+    status: active
+    summary: "Pi is not getting full power."
+    cause: "Weak 5 V supply, thin cable, or low battery."
+    check: "Power supply and cable; battery charge."
+  - code: 0x61
+    name: HOST_USB_POWER_LOW
+    severity: WARN
+    status: active
+    summary: "USB ports are short of power."
+    cause: "A USB device drew too much current."
+    check: "Unplug USB devices one at a time."
+  - code: 0x62
+    name: HOST_HOT
+    severity: WARN
+    status: active
+    summary: "Pi is getting hot or throttling."
+    cause: "Fan not running or poor airflow."
+    check: "Fan; vcgencmd get_throttled."
+  - code: 0x63
+    name: HOST_OVERHEATING
+    severity: ERROR
+    status: active
+    summary: "Pi is overheating."
+    cause: "Same as 0x62, worse."
+    check: "Stop and cool the Pi; check the fan."
+  - code: 0x64
+    name: HOST_RAM_HIGH
+    severity: WARN
+    status: active
+    summary: "RAM use is high."
+    cause: "Large SLAM map or a leaking node."
+    check: "htop (sort by memory)."
+  - code: 0x65
+    name: HOST_RAM_CRITICAL
+    severity: ERROR
+    status: active
+    summary: "RAM is nearly full."
+    cause: "Same as 0x64, worse."
+    check: "htop; restart the offending node."
+  - code: 0x66
+    name: HOST_DISK_FULL
+    severity: ERROR
+    status: active
+    summary: "Disk is nearly full."
+    cause: "Rosbags, logs or build folders."
+    check: "du -sh ~/circe_logs ~/circe_ws/log; delete old bags."
+  - code: 0x67
+    name: HOST_CPU_HIGH
+    severity: WARN
+    status: active
+    summary: "CPU use is high."
+    cause: "Too many nodes on the Pi, or one node spinning."
+    check: "ros2 run circe_diagnostics cpu_profile.py --seconds 60; htop."
+
+  # ---- 0x7_ Teensy link ----
+  - code: 0x70
+    name: TEENSY_DISCONNECTED
+    severity: ERROR
+    status: active
+    summary: "Teensy is not connected."
+    cause: "USB cable out or firmware hung."
+    check: "ls -l /dev/teensy; reflash with pio run -t upload."
+
+  # ---- 0x8_ Safety ----
+  - code: 0x80
+    name: ESTOP_PRESSED
+    severity: ERROR
+    status: active
+    summary: "E-stop button is pressed."
+    cause: "Pressed or still latched, or the wire is broken."
+    check: "Release the button, then reset with the joystick B button."
+  - code: 0x81
+    name: WATCHDOG_TRIPPED
+    severity: ERROR
+    status: active
+    summary: "Teensy lost contact with the Pi."
+    cause: "teensy_bridge.py stopped, or USB dropped."
+    check: "ros2 node list | grep teensy_bridge."
+
+  # ---- 0x9_ Cable spool ----
+  - code: 0x90
+    name: CABLE_LOW
+    severity: WARN
+    status: active
+    summary: "Under 5 m of cable left."
+    cause: "The rover has driven nearly the whole cable."
+    check: "Turn back soon; the spool stops at 3 m."
+  - code: 0x91
+    name: STEPPER_UNRESPONSIVE
+    severity: ERROR
+    status: planned
+    summary: "Stepper motor is not responding."
+    cause: "Cable snagged or a driver fault."
+    check: "Look for a snag; TB6600 current setting."
+
+  # ---- 0xA_ Battery ----
+  - code: 0xA0
+    name: BATTERY_LOW
+    severity: WARN
+    status: active
+    summary: "Battery is low."
+    cause: "Battery needs charging."
+    check: "Head home and charge."
+
+  # ---- 0xB_ GPS ----
+  - code: 0xB0
+    name: GPS_NO_DATA
+    severity: ERROR
+    status: active
+    summary: "GPS is not sending values."
+    cause: "GPS unplugged or wired wrong."
+    check: "Wiring to Serial3 (pins 14/15); baud rate."
+  - code: 0xB1
+    name: GPS_LOW_SATELLITES
+    severity: WARN
+    status: active
+    summary: "Too few satellites."
+    cause: "Indoors or the antenna is blocked."
+    check: "Move to open sky and wait."
+
+  # ---- 0xC_ Ultrasonic ----
+  - code: 0xC0
+    name: ULTRASONIC_NO_DATA
+    severity: ERROR
+    status: active
+    summary: "Sensor is not sending values."
+    cause: "Sensor unplugged or wired wrong."
+    check: "Wiring: Serial5 (sensor 0), Serial4 (sensor 1)."
+  - code: 0xC1
+    name: ULTRASONIC_BAD_READINGS
+    severity: WARN
+    status: active
+    summary: "Readings don't match the rover's movement."
+    cause: "Sensor stuck or blocked, or it is reading a wall alongside the rover."
+    check: "Clean the sensor; check its mounting angle."

@@ -1,0 +1,24 @@
+# >>> CIRCE rover >>>
+# SSH aliases for the CIRCE Pi (user devcom). Installed into ~/.ssh/config by
+# laptop/install_ssh_config.sh (Linux/macOS) or by hand on Windows (SSH_SETUP.txt).
+#   ssh circe        direct Ethernet cable (field default; no Wi-Fi needed)
+#   ssh circe-wifi   same Wi-Fi as the Pi (EagleNet); the address can change
+# Both share one host key entry (HostKeyAlias), so switching between them never
+# triggers a host key warning.
+
+Host circe
+    HostName 192.168.50.2
+    User devcom
+    HostKeyAlias circe-desktop
+    ConnectTimeout 5
+    ServerAliveInterval 10
+    ServerAliveCountMax 3
+
+Host circe-wifi
+    HostName 10.104.132.133
+    User devcom
+    HostKeyAlias circe-desktop
+    ConnectTimeout 5
+    ServerAliveInterval 10
+    ServerAliveCountMax 3
+# <<< CIRCE rover <<<

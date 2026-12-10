@@ -1,14 +1,17 @@
-# Rear-sector lidar mask: /scan_raw -> /scan (before the /scan_filtered fork).
-# Bearing 0 in lidar_link is the rover's REAR (lidar is yawed 180 deg), so the
-# masked sector is centred on 0. Masked beams become range_max + 1 (no return).
+# Front-sector lidar crop: /scan_raw -> /scan (before the /scan_filtered fork).
+# The lidar sits low between the front wheels (rplidar_a1.urdf.xacro) with its motor to
+# the rear (yaw pi), so bearing 0 in lidar_link is the rover's REAR and the rover's front
+# is +/-180 deg. Its scan plane is below the tyre tops, so the sides and rear see the
+# wheels, the chassis and the spool. Keeps only the rover's front 120 deg.
+# The front straddles the +/-pi seam, so this masks in place instead of cropping:
+# masked beams become range_max + 1 (no return); angle_min/angle_max are unchanged.
 
 /**:
   ros__parameters:
     filter1:
-      name: rear_sector
+      name: front_sector
       type: laser_filters/LaserScanAngularBoundsFilterInPlace
       params:
-        # Delete bearings between +/-30 deg in lidar_link (spool is +/-25.7 deg).
-        # +/-90 left base_link outside the cold-start map, so the first goal failed.
-        lower_angle: -0.5235988
-        upper_angle: 0.5235988
+        # Delete bearings between +/-120 deg in lidar_link = keep rover front +/-60 deg.
+        lower_angle: -2.0943951
+        upper_angle: 2.0943951

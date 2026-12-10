@@ -1,4 +1,4 @@
-# Intel RealSense D456 (realsense2_camera). Tuned for the Pi 5: depth (424x240x15) + IMU only.
+# Intel RealSense D456 (realsense2_camera). Tuned for the Pi 5: depth (424x240x5) + IMU only.
 # Undeclared keys are silently ignored; check with `ros2 param get /camera/camera <name>`.
 
 /**:
@@ -37,12 +37,8 @@
       stream_index_filter: -1
     depth_info_qos: DEFAULT
     depth_module:
-      # ROI in pixels; keep inside depth_profile.
-      auto_exposure_roi:
-        bottom: 239
-        left: 0
-        right: 423
-        top: 0
+      # No auto_exposure_roi: setting it from this file segfaults realsense2_camera
+      # 4.58 (set_sensor_auto_exposure_roi recurses). The default is the full frame.
       emitter_always_on: false
       emitter_enabled: 1
       emitter_on_off: false
@@ -56,8 +52,9 @@
       inter_cam_sync_mode: 0
       laser_power: 150.0
       output_trigger_enabled: false
-      # Key is depth_profile (not profile).
-      depth_profile: 424x240x15
+      # Key is depth_profile (not profile). 5 Hz is the D456's lowest depth rate; 15 Hz
+      # cost terrain_node ~3x the frame processing for ground that changes slowly.
+      depth_profile: 424x240x5
       sequence_id: 0
       sequence_name: 0
       sequence_size: 2
@@ -108,7 +105,10 @@
       enable_motion_correction: true
       frames_queue_size: 16
       global_time_enabled: true
-    pointcloud:
+    # On ARM the filter is pointcloud__neon_; a plain `pointcloud:` block is ignored.
+    # Off: terrain_node reads the depth image, and RViz's DepthCloud builds points from
+    # it. On, it costs ~54 Mbit/s (84k pts x 16 B x 5 Hz).
+    pointcloud__neon_:
       allow_no_texture_points: false
       enable: false
       filter_magnitude: 2
@@ -135,11 +135,6 @@
     reconnect_timeout: 6.0
     rgb_camera:
       auto_exposure_priority: false
-      auto_exposure_roi:
-        bottom: 479
-        left: 0
-        right: 639
-        top: 0
       backlight_compensation: false
       brightness: 0
       contrast: 50
@@ -171,7 +166,7 @@
       stream_index_filter: -1
     temporal_filter:
       enable: false
-      filter_smooth_alpha: 0.4000000059604645
+      filter_smooth_alpha: 0.4
       filter_smooth_delta: 20
       frames_queue_size: 16
       holes_fill: 3

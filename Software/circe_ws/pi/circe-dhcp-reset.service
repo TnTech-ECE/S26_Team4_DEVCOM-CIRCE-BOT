@@ -1,0 +1,12 @@
+[Unit]
+Description=CIRCE: clear the cable laptop's DHCP lease when the eth0 cable is unplugged
+After=circe-dhcp.service
+# Not PartOf=circe-dhcp: this unit restarts circe-dhcp itself and must not be stopped by it.
+
+[Service]
+ExecStart=/usr/local/sbin/circe-dhcp-reset eth0
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

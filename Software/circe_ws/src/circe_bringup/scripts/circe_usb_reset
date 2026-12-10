@@ -1,0 +1,286 @@
+#!/bin/bash
+# circe_usb_reset: un-stick a CIRCE USB device without rebooting the Pi.
+#
+#   sudo circe_usb_reset [--dry-run] [--allow-camera] [status|auto|port|controller] [rover|lidar|teensy|camera]
+#   sudo circe_usb_reset controller xhci-hcd.0      # a controller by name
+#
+# Normally run through `ros2 run circe_bringup usb_recover.py`, which also checks that the ROS
+# topics come back. Installed root-owned in /usr/local/sbin by install_usb_reset.sh, which
+# also lets the robot user run it with sudo and no password.
+#
+# Two failures were seen after the e-stop power-cycles the motor controller (2026-11-07):
+#   port stuck:  "Timeout while waiting for configure endpoint command" then
+#                "usb 2-2: can't set config #1, error -62". The device enumerates, but no
+#                driver binds, so there is no /dev/rover-control.
+#                -> port reset: disable + re-enable that one root-hub port (usbB-portP/
+#                   disable), a real disconnect/reconnect that gives the device a fresh
+#                   xHCI slot. Only that port is touched.
+#                   (Until 2026-11-22 this re-authorised the device instead. That only
+#                   re-sends the configuration: on 2026-11-22 00:16 the motor controller
+#                   showed its tty for 0.1 s, dropped off and stayed off for 22 minutes,
+#                   until an e-stop power cycle with a 10 s wait.)
+#   HC died:     "xhci-hcd.0: xHCI host controller not responding, assume dead / HC died".
+#                Everything on that controller is gone (the rover AND the lidar on 11-07).
+#                -> controller reset (unbind + bind the xHCI controller; every device on its
+#                   two ports re-enumerates).
+#
+# Modes:
+#   status      show each device, its port, controller, and whether its driver is bound
+#   auto        (default) dead controllers -> controller reset; device present but no
+#               driver -> port reset, then controller reset if that did not help;
+#               device absent -> report (e-stop pressed? motor controller off?) and stop.
+#               Success = bound AND still bound STAY_S later. auto never resets a
+#               controller the camera is on (unless --allow-camera, or the controller is
+#               dead anyway): plug the rover into the other controller's port.
+#               circe_usb_watch (circe-usb-watch.service) runs "auto rover" by itself.
+#   port        port reset of DEVICE
+#   controller  controller reset of DEVICE's controller (last known one if it is absent)
+#
+# Prints "affected: <devices>" for every reset, so the caller knows which drivers to check.
+# Exit codes: 0 ok, 1 reset did not bring the device back, 2 device not on USB, 3 usage.
+
+set -u
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+declare -A VIDPID=([rover]=0483:5740 [lidar]=10c4:ea60 [teensy]=16c0:0483 [camera]=8086:0b5c)
+declare -A NEEDS_TTY=([rover]=1 [lidar]=1 [teensy]=1 [camera]=0)
+DEVICES="rover lidar teensy camera"
+STATE=/run/circe_usb          # last controller each device was seen on
+XHCI=/sys/bus/platform/drivers/xhci-hcd
+USB=/sys/bus/usb/devices
+
+DRY=0
+ALLOW_CAMERA=0
+STAY_S=3                      # a recovered device must still be bound this much later
+MODE=auto
+NAME=rover
+CTRL_ARG=
+for arg in "$@"; do
+    case "$arg" in
+        --dry-run) DRY=1 ;;
+        --allow-camera) ALLOW_CAMERA=1 ;;
+        status|auto|port|controller) MODE=$arg ;;
+        rover|lidar|teensy|camera) NAME=$arg ;;
+        xhci-hcd.[0-9]*) CTRL_ARG=$arg ;;
+        -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
+        *) echo "unknown argument: $arg (see --help)" >&2; exit 3 ;;
+    esac
+done
+
+say() { echo "$*"; logger -t circe_usb_reset -- "$*" 2>/dev/null || true; }
+do_write() {  # value file
+    if [ "$DRY" = 1 ]; then echo "  [dry-run] echo $1 > $2"; else echo "$1" > "$2"; fi
+}
+
+if [ "$MODE" != status ] && [ "$DRY" = 0 ] && [ "$(id -u)" != 0 ]; then
+    echo "needs root: sudo $0 $*  (or install_usb_reset.sh for password-less use)" >&2
+    exit 3
+fi
+
+# USB port (e.g. 2-2) of a device by vid:pid, or nothing.
+find_port() {
+    local vp=${VIDPID[$1]} d
+    for d in "$USB"/*; do
+        [ -f "$d/idVendor" ] || continue
+        if [ "$(cat "$d/idVendor"):$(cat "$d/idProduct")" = "$vp" ]; then
+            basename "$d"; return
+        fi
+    done
+}
+
+ctrl_of_port() { readlink -f "$USB/$1" | grep -o 'xhci-hcd\.[0-9]*' | head -1; }
+
+# The controller a device is on now, else the last one it was seen on.
+ctrl_of() {
+    local port; port=$(find_port "$1")
+    if [ -n "$port" ]; then ctrl_of_port "$port"
+    elif [ -f "$STATE/$1" ]; then cat "$STATE/$1"
+    fi
+}
+
+remember_all() {
+    [ "$DRY" = 1 ] && return
+    mkdir -p "$STATE" 2>/dev/null || return
+    local n port
+    for n in $DEVICES; do
+        port=$(find_port "$n")
+        [ -n "$port" ] && ctrl_of_port "$port" > "$STATE/$n" 2>/dev/null
+    done
+}
+
+# Driver bound to an interface, plus a tty for serial devices.
+driver_ok() {
+    local n=$1 port=$2
+    ls -d "$USB/$port":*/driver > /dev/null 2>&1 || return 1
+    [ "${NEEDS_TTY[$n]}" = 0 ] && return 0
+    find "$USB/$port/" -maxdepth 3 -name 'tty[A-Z]*' 2>/dev/null | grep -q .
+}
+
+# Controllers that died since they were last registered (needs root for dmesg).
+dead_ctrls() {
+    local log c n died reg
+    log=$(dmesg 2>/dev/null) || return
+    for c in /sys/bus/platform/devices/xhci-hcd.*; do
+        n=$(basename "$c")
+        if [ ! -e "$c/driver" ]; then echo "$n"; continue; fi    # left unbound
+        died=$(grep -n "$n: \(HC died\|.*assume dead\)" <<< "$log" | tail -1 | cut -d: -f1)
+        reg=$(grep -n "$n: new USB bus registered" <<< "$log" | tail -1 | cut -d: -f1)
+        [ -n "$died" ] && [ "${died:-0}" -gt "${reg:-0}" ] && echo "$n"
+    done
+}
+
+# Devices last seen on a controller (what a controller reset also hits).
+devices_on() {
+    local n out=""
+    [ -z "$1" ] && return
+    for n in $DEVICES; do [ "$(ctrl_of "$n")" = "$1" ] && out="$out $n"; done
+    echo "${out# }"
+}
+
+wait_ready() {  # name seconds
+    local i port
+    for ((i = 0; i < $2 * 2; i++)); do
+        port=$(find_port "$1")
+        if [ -n "$port" ] && driver_ok "$1" "$port"; then return 0; fi
+        sleep 0.5
+    done
+    return 1
+}
+
+# The hub port a device port hangs off: 4-2 -> usb4/4-0:1.0/usb4-port2,
+# 2-1.3 (behind a hub) -> 2-1/2-1:1.0/2-1-port3.
+hub_port_dir() {
+    local p=$1
+    if [[ $p == *.* ]]; then
+        echo "$USB/${p%.*}/${p%.*}:1.0/${p%.*}-port${p##*.}"
+    else
+        echo "$USB/usb${p%%-*}/${p%%-*}-0:1.0/usb${p%%-*}-port${p#*-}"
+    fi
+}
+
+port_reset() {  # name port
+    local hp; hp=$(hub_port_dir "$2")
+    echo "affected: $1"
+    if [ -w "$hp/disable" ] || { [ "$DRY" = 1 ] && [ -e "$hp/disable" ]; }; then
+        say "port reset: $1 on $2 (port disabled for 1 s, then re-enabled: fresh enumeration)"
+        do_write 1 "$hp/disable"
+        [ "$DRY" = 1 ] || sleep 1
+        do_write 0 "$hp/disable"
+    else
+        say "port reset: $1 on $2 (no $hp/disable; re-authorising the device instead)"
+        do_write 0 "$USB/$2/authorized"
+        [ "$DRY" = 1 ] || sleep 1
+        do_write 1 "$USB/$2/authorized"
+    fi
+}
+
+# Ready now and still ready STAY_S later (00:16 on 2026-11-22: bound for 0.1 s, then gone).
+wait_stable() {  # name seconds
+    wait_ready "$1" "$2" || return 1
+    sleep "$STAY_S"
+    local port; port=$(find_port "$1")
+    [ -n "$port" ] && driver_ok "$1" "$port"
+}
+
+# auto mode: refuse a controller reset that would take the camera down with it.
+camera_guard() {  # controller
+    local also; also=$(devices_on "$1")
+    if [ "$NAME" != camera ] && [ "$ALLOW_CAMERA" = 0 ] && [[ " $also " == *" camera "* ]]; then
+        say "NOT resetting $1: the camera is on it too ($also). Plug the $NAME into a port" \
+            "on the other controller, or run: circe_usb_reset controller $1"
+        exit 1
+    fi
+}
+
+ctrl_reset() {  # controller
+    local also; also=$(devices_on "$1")
+    say "controller reset: $1 (devices on it: ${also:-not known})"
+    echo "affected: ${also:-unknown}"
+    [ -e "/sys/bus/platform/devices/$1/driver" ] && do_write "$1" "$XHCI/unbind"
+    [ "$DRY" = 1 ] || sleep 2
+    do_write "$1" "$XHCI/bind"
+}
+
+report() {  # name
+    local port ctrl
+    port=$(find_port "$1")
+    if [ -z "$port" ]; then
+        printf '  %-7s not on USB (last seen on %s)\n' "$1" "$(c=$(ctrl_of "$1"); echo "${c:-unknown}")"
+        return
+    fi
+    ctrl=$(ctrl_of_port "$port")
+    if driver_ok "$1" "$port"; then
+        printf '  %-7s %-4s %-11s OK\n' "$1" "$port" "$ctrl"
+    else
+        printf '  %-7s %-4s %-11s STUCK: on USB but no driver/tty bound\n' "$1" "$port" "$ctrl"
+    fi
+}
+
+remember_all
+
+case "$MODE" in
+status)
+    for n in $DEVICES; do report "$n"; done
+    if [ "$(id -u)" = 0 ]; then
+        dead=$(dead_ctrls)
+        echo "  dead controllers: ${dead:-none}"
+    else
+        echo "  dead controllers: unknown (dmesg needs root)"
+    fi
+    exit 0
+    ;;
+controller)
+    c=${CTRL_ARG:-$(ctrl_of "$NAME")}
+    if [ -z "$c" ]; then
+        echo "don't know which controller $NAME is on; name one:" \
+             "$(ls -d /sys/bus/platform/devices/xhci-hcd.* | xargs -n1 basename | tr '\n' ' ')" >&2
+        exit 3
+    fi
+    [ -e "/sys/bus/platform/devices/$c" ] || { echo "no controller $c" >&2; exit 3; }
+    ctrl_reset "$c"
+    ;;
+port)
+    port=$(find_port "$NAME")
+    [ -z "$port" ] && { say "$NAME is not on USB; a port reset needs it present"; exit 2; }
+    port_reset "$NAME" "$port"
+    ;;
+auto)
+    dead=$(dead_ctrls)
+    if [ -n "$dead" ]; then
+        for c in $dead; do say "$c died (kernel log)"; ctrl_reset "$c"; done
+    else
+        port=$(find_port "$NAME")
+        if [ -z "$port" ]; then
+            c=$(ctrl_of "$NAME")
+            say "$NAME is not on USB. Expected while the e-stop is pressed or the motor" \
+                "controller is off. If it is powered and still missing, run:" \
+                "circe_usb_reset controller ${c:-xhci-hcd.N}" \
+                "(also resets: $(o=$(devices_on "$c"); echo "${o:-every device on that controller}"))"
+            exit 2
+        fi
+        if driver_ok "$NAME" "$port"; then
+            say "$NAME OK on $port ($(ctrl_of_port "$port")); nothing to do"
+            exit 0
+        fi
+        say "$NAME is on $port but no driver/tty is bound (enumeration stuck)"
+        ctrl=$(ctrl_of_port "$port")
+        port_reset "$NAME" "$port"
+        [ "$DRY" = 1 ] && exit 0
+        if wait_stable "$NAME" 8; then
+            say "$NAME back after port reset"; remember_all; exit 0
+        fi
+        say "port reset did not help"
+        camera_guard "$ctrl"
+        ctrl_reset "$ctrl"
+    fi
+    ;;
+esac
+
+[ "$DRY" = 1 ] && exit 0
+if wait_stable "$NAME" 15; then
+    remember_all
+    say "$NAME back on $(find_port "$NAME")"
+    exit 0
+fi
+say "$NAME not back after reset"
+exit 1

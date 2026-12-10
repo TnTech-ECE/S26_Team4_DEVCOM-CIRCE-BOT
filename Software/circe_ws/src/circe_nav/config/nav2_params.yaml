@@ -6,9 +6,14 @@ bt_navigator:
     global_frame: map
     robot_base_frame: base_link
     odom_topic: /odometry/filtered
-    bt_loop_duration: 10
+    # 50 ms = 20 Hz BT tick. Nav2 publishes navigate_to_pose feedback every tick, and every
+    # rclpy action client (circe_comm, cable_mission) receives all of it: 10 ms meant 100 Hz
+    # of Python callbacks each. Keep it faster than controller_frequency (15 Hz).
+    bt_loop_duration: 50
     default_server_timeout: 20
     # No plugin_lib_names: Jazzy registers built-in BT nodes itself (duplicates crash).
+    default_nav_to_pose_bt_xml: "$(find-pkg-share circe_nav)/config/behavior_trees/navigate_to_pose_circe.xml"
+
 
 controller_server:
   ros__parameters:
@@ -26,17 +31,45 @@ controller_server:
     # Driver and gz bridge both take unstamped Twist.
     enable_stamped_cmd_vel: false
 
+    # PoseProgressChecker, not SimpleProgressChecker: turning in place counts as progress
+    # (required_movement_angle), so a rover that is rotating toward its path isn't
+    # aborted every 10 s. Field run 2026-11-14 lost most of its goals that way.
     progress_checker:
-      plugin: "nav2_controller::SimpleProgressChecker"
+      plugin: "nav2_controller::PoseProgressChecker"
       required_movement_radius: 0.5
+      required_movement_angle: 0.5
       movement_time_allowance: 10.0
     general_goal_checker:
       stateful: True
       plugin: "nav2_controller::SimpleGoalChecker"
       xy_goal_tolerance: 0.5
-      yaw_goal_tolerance: 0.5
+      # Heading ignored (pi). CirceSoft and cable_mission send every waypoint with yaw 0,
+      # so a tight tolerance made the rover spin to face +x at each one; the cable
+      # mission doesn't care which way the rover faces when it arrives.
+      yaw_goal_tolerance: 3.14
     FollowPath:
-      plugin: "nav2_mppi_controller::MPPIController"
+      # RotationShim in front of MPPI (2026-12-03). When the path starts more than
+      # angular_dist_threshold off the rover's heading (a goal behind or beside it), turn in
+      # place first, then hand over to MPPI. Without it MPPI asked for a wide U-turn at
+      # 0.07 m/s / 0.13 rad/s that the skid-steer never made on grass (wheels skidded, gyro
+      # showed 7 % of the commanded turn): the rover drove a 7 m arc away from its goal
+      # (field run 2026-12-02, bag circe_0032).
+      # closed_loop false: ramp from the last COMMAND, not the measured turn rate. Closed loop
+      # would restart each cycle from the ~0 rad/s the slipping rover actually turns and never
+      # command enough to break traction. Heading itself is still closed on TF (EKF + gyro),
+      # so it keeps turning until the rover really faces the path.
+      plugin: "nav2_rotation_shim_controller::RotationShimController"
+      primary_controller: "nav2_mppi_controller::MPPIController"
+      angular_dist_threshold: 0.785       # 45 deg: start turning in place
+      angular_disengage_threshold: 0.3    # 17 deg: hand back to MPPI
+      forward_sampling_distance: 0.5
+      rotate_to_heading_angular_vel: 1.2
+      max_angular_accel: 3.0
+      simulate_ahead_time: 1.0
+      rotate_to_goal_heading: false       # yaw_goal_tolerance is pi anyway
+      rotate_to_heading_once: true        # only at the start of a goal; MPPI does the rest
+      closed_loop: false
+      # ---- MPPI (primary_controller), same namespace ----
       # model_dt must be >= 1/controller_frequency. Horizon = 30 x 0.0667 = 2 s.
       time_steps: 30
       model_dt: 0.0667
@@ -52,7 +85,8 @@ controller_server:
       wz_max: 1.9
       iteration_count: 1
       prune_distance: 1.7
-      transform_tolerance: 0.1
+      # Must cover the gap between map->odom updates (one A1 scan, ~180 ms). (From the Pi.)
+      transform_tolerance: 0.3
       temperature: 0.3
       gamma: 0.015
       motion_model: "DiffDrive"
@@ -124,7 +158,8 @@ controller_server:
 local_costmap:
   local_costmap:
     ros__parameters:
-      update_frequency: 10.0
+      # Was 10.0. Inputs only arrive at ~5.5 Hz (lidar) and 5 Hz (/terrain/grid).
+      update_frequency: 5.0
       publish_frequency: 5.0
       global_frame: odom
       robot_base_frame: base_link
@@ -135,36 +170,37 @@ local_costmap:
       footprint: "[[0.27305, 0.1778],[0.27305, -0.1778],[-0.27305, -0.1778],[-0.27305, 0.1778]]"
       # CostCritic collision margin (was 0.01).
       footprint_padding: 0.05
-      # terrain_layer before inflation so its cost gets inflated.
-      plugins: ["voxel_layer", "terrain_layer", "inflation_layer"]
-      # StaticLayer on live /terrain/grid: graded cost, add-only (use_maximum).
+      # terrain_layer and ultrasonic_layer before inflation so their cost gets inflated.
+      plugins: ["obstacle_layer", "ultrasonic_layer", "terrain_layer", "inflation_layer"]
+      # /terrain/grid: graded cost, add-only, unknown cells left alone.
+      # Not StaticLayer: it reads use_maximum/trinary_costmap from the costmap top level
+      # (per-layer values are ignored) and wrote the grid's free/unknown cells over every
+      # lidar obstacle. See circe_nav/src/terrain_layer.cpp. The robot's own cells are
+      # kept free by terrain_node (clear_driven).
       terrain_layer:
-        plugin: "nav2_costmap_2d::StaticLayer"
-        map_topic: /terrain/grid
-        trinary_costmap: false
-        use_maximum: true
-        subscribe_to_updates: false
-        map_subscribe_transient_local: false
-        # StaticLayers ignore clear-costmap recoveries; never mark the robot's own cells.
-        footprint_clearing_enabled: True
+        plugin: "circe_nav::TerrainLayer"
+        topic: /terrain/grid
+        lethal_threshold: 100
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         cost_scaling_factor: 3.0
         # Main avoidance knob. Must leave room in the narrowest gap (0.70 closed indoor doorways).
-        inflation_radius: 0.55
-      voxel_layer:
-        plugin: "nav2_costmap_2d::VoxelLayer"
+        # 0.55 -> 0.41 (-25 %, 2026-11-29): the rover went around gaps it fits through.
+        # Keep above the circumscribed radius with padding (0.395 m, CostCritic consider_footprint).
+        inflation_radius: 0.41
+      # Was VoxelLayer. The only source is a planar 2D scan, so 3D voxels added nothing.
+      obstacle_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: True
-        publish_voxel_map: True
-        origin_z: 0.0
-        z_resolution: 0.05
-        z_voxels: 16
-        max_obstacle_height: 2.0
-        mark_threshold: 0
         observation_sources: scan
         scan:
-          # scan_pitch_filter removes ground returns on slopes.
+          # scan_pitch_filter removes ground returns on slopes and on ramps the camera saw.
           topic: /scan_filtered
+          # No return = free to raytrace_max_range. Removed returns are inf, and a pitched
+          # lidar sees nothing over a ramp, so otherwise a ramp hit marked at its foot (the
+          # tilted beam reaching above camera height, unverifiable) was never cleared and
+          # stalled the climb.
+          inf_is_valid: True
           max_obstacle_height: 2.0
           clearing: True
           marking: True
@@ -173,6 +209,47 @@ local_costmap:
           raytrace_min_range: 0.0
           obstacle_max_range: 2.5
           obstacle_min_range: 0.0
+      # The two front ultrasonics (teensy_bridge /ultrasonic/sensor_N/points: a short arc
+      # at the moving-averaged range). Separate from obstacle_layer so it can be switched
+      # off on the rover without a relaunch:
+      #   ros2 param set /local_costmap/local_costmap ultrasonic_layer.enabled False
+      # Marks only; lidar_clear raytraces /scan_filtered through this layer's own grid, so
+      # an echo the lidar sees through is cleared like a lidar obstacle (a mark the
+      # ultrasonics still see is re-added in the same update). Points beyond
+      # obstacle_max_range from the sensor are ignored: a far echo is often the ground.
+      ultrasonic_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: True
+        observation_sources: us_top us_bottom lidar_clear
+        us_top:
+          topic: /ultrasonic/sensor_0/points
+          data_type: "PointCloud2"
+          marking: True
+          clearing: False
+          min_obstacle_height: 0.0
+          max_obstacle_height: 2.0
+          obstacle_max_range: 0.3048
+          obstacle_min_range: 0.003
+        us_bottom:
+          topic: /ultrasonic/sensor_1/points
+          data_type: "PointCloud2"
+          marking: True
+          clearing: False
+          min_obstacle_height: 0.0
+          max_obstacle_height: 2.0
+          obstacle_max_range: 0.3048
+          obstacle_min_range: 0.003
+        lidar_clear:
+          topic: /scan_filtered
+          data_type: "LaserScan"
+          marking: False
+          clearing: True
+          inf_is_valid: True
+          # Needed for clearing too: a source's points above this (default 0.0) are dropped
+          # before the raytrace, and the lidar is 0.229 m up.
+          max_obstacle_height: 2.0
+          raytrace_max_range: 3.0
+          raytrace_min_range: 0.0
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
         map_subscribe_transient_local: True
@@ -188,25 +265,35 @@ global_costmap:
       footprint: "[[0.27305, 0.1778],[0.27305, -0.1778],[-0.27305, -0.1778],[-0.27305, 0.1778]]"
       footprint_padding: 0.025
 
-      # 0.10 is 4x cheaper but unverified; profile planning time on the Pi.
+      # Not 0.10: nav behaved differently in sim at that resolution.
       resolution: 0.05
 
-      # Rolling 60 x 60 m, so goals in unmapped terrain work; legs must stay < 30 m.
+      # Rolling 30 x 30 m (was 60, 4x the cells), so goals in unmapped terrain work.
+      # Goals must stay < 15 m away: cable_mission leg_max 10 m + 3 m handoff.
       rolling_window: true
-      width: 60
-      height: 60
+      width: 30
+      height: 30
 
       # Unseen ground stays unknown, not free.
       track_unknown_space: true
 
-      # No terrain_layer here yet (it fought /map over bounds before rolling_window).
-      plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
+      # terrain_layer so the planner routes around drops, steps and steep slopes (it
+      # planned straight over the ramp's side edge). Before inflation so hazards get
+      # clearance. The grid is in odom; the layer transforms it into map each update.
+      plugins: ["static_layer", "obstacle_layer", "ultrasonic_layer", "terrain_layer",
+                "inflation_layer"]
+      terrain_layer:
+        plugin: "circe_nav::TerrainLayer"
+        topic: /terrain/grid
+        lethal_threshold: 100
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: True
         observation_sources: scan
         scan:
           topic: /scan_filtered
+          # No return = free (see local_costmap).
+          inf_is_valid: True
           max_obstacle_height: 2.0
           clearing: True
           marking: True
@@ -215,6 +302,47 @@ global_costmap:
           raytrace_min_range: 0.0
           obstacle_max_range: 2.5
           obstacle_min_range: 0.0
+      # The two front ultrasonics (teensy_bridge /ultrasonic/sensor_N/points: a short arc
+      # at the moving-averaged range). Separate from obstacle_layer so it can be switched
+      # off on the rover without a relaunch:
+      #   ros2 param set /global_costmap/global_costmap ultrasonic_layer.enabled False
+      # Marks only; lidar_clear raytraces /scan_filtered through this layer's own grid, so
+      # an echo the lidar sees through is cleared like a lidar obstacle (a mark the
+      # ultrasonics still see is re-added in the same update). Points beyond
+      # obstacle_max_range from the sensor are ignored: a far echo is often the ground.
+      ultrasonic_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: True
+        observation_sources: us_top us_bottom lidar_clear
+        us_top:
+          topic: /ultrasonic/sensor_0/points
+          data_type: "PointCloud2"
+          marking: True
+          clearing: False
+          min_obstacle_height: 0.0
+          max_obstacle_height: 2.0
+          obstacle_max_range: 1.5
+          obstacle_min_range: 0.0
+        us_bottom:
+          topic: /ultrasonic/sensor_1/points
+          data_type: "PointCloud2"
+          marking: True
+          clearing: False
+          min_obstacle_height: 0.0
+          max_obstacle_height: 2.0
+          obstacle_max_range: 1.5
+          obstacle_min_range: 0.0
+        lidar_clear:
+          topic: /scan_filtered
+          data_type: "LaserScan"
+          marking: False
+          clearing: True
+          inf_is_valid: True
+          # Needed for clearing too: a source's points above this (default 0.0) are dropped
+          # before the raytrace, and the lidar is 0.229 m up.
+          max_obstacle_height: 2.0
+          raytrace_max_range: 3.0
+          raytrace_min_range: 0.0
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
         map_subscribe_transient_local: True
@@ -224,7 +352,8 @@ global_costmap:
         plugin: "nav2_costmap_2d::InflationLayer"
         cost_scaling_factor: 3.0
         # SmacPlanner's "Inflation layer not found" startup error is a Nav2 quirk; ignore it.
-        inflation_radius: 0.55
+        # 0.55 -> 0.41 (-25 %, 2026-11-29), same as the local costmap.
+        inflation_radius: 0.41
       always_send_full_costmap: True
 
 map_server:
@@ -300,16 +429,6 @@ behavior_server:
     min_rotational_vel: 0.55
     rotational_acc_lim: 4.2
 
-waypoint_follower:
-  ros__parameters:
-    loop_rate: 20
-    stop_on_failure: false
-    waypoint_task_executor_plugin: "wait_at_waypoint"
-    wait_at_waypoint:
-      plugin: "nav2_waypoint_follower::WaitAtWaypoint"
-      enabled: True
-      waypoint_pause_duration: 200
-
 velocity_smoother:
   ros__parameters:
     smoothing_frequency: 20.0
@@ -325,24 +444,9 @@ velocity_smoother:
     deadband_velocity: [0.0, 0.0, 0.0]
     velocity_timeout: 5.0
 
-docking_server:
-  ros__parameters:
-    # Required by the Jazzy bringup even without a dock; no docks declared.
-    controller_frequency: 50.0
-    base_frame: "base_link"
-    fixed_frame: "odom"
-    dock_plugins: ['simple_charging_dock']
-    simple_charging_dock:
-      plugin: 'opennav_docking::SimpleChargingDock'
-      docking_threshold: 0.05
-      staging_x_offset: -0.7
-      use_external_detection_pose: false
-      use_battery_status: false
-      use_stall_detection: false
-
 collision_monitor:
   ros__parameters:
-    # Required by the Jazzy bringup. Last in the cmd_vel chain.
+    # Last in the cmd_vel chain.
     base_frame_id: "base_link"
     odom_frame_id: "odom"
     cmd_vel_in_topic: "cmd_vel_smoothed"

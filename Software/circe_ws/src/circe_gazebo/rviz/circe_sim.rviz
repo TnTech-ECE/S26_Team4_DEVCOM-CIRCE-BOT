@@ -1,204 +1,617 @@
-# RViz layout for CIRCE under Gazebo.
-#
-# Derived from circe_nav/rviz/nav2_view.rviz, with the parts that never applied to this
-# robot removed and the camera pointed at real topic names:
-#   * the "Realsense" group there points at /intel_realsense_r200_depth/*, which is a
-#     leftover from some other robot entirely and has never existed on CIRCE
-#   * the AMCL particle cloud display is dropped: localisation here is slam_toolbox,
-#     there is no AMCL, and nothing publishes /particle_cloud
-#   * the TurtleBot bumper PointCloud2 is dropped for the same reason
-#
-# Fixed frame is map, so it will show "Frame [map] does not exist" until slam_toolbox
-# is running. That is expected with circe_sim.launch.py alone -- switch Fixed Frame to
-# odom for sim-only work.
 Panels:
   - Class: rviz_common/Displays
+    Help Height: 0
     Name: Displays
     Property Tree Widget:
       Expanded:
         - /Global Options1
-        - /TF1
-        - /Sensors1
-        - /Nav21
+        - /DepthCloud1/Auto Size1
       Splitter Ratio: 0.5
-    Tree Height: 700
+    Tree Height: 215
   - Class: rviz_common/Views
+    Expanded:
+      - /Current View1
     Name: Views
+    Splitter Ratio: 0.5
   - Class: nav2_rviz_plugins/Navigation 2
     Name: Navigation 2
-
 Visualization Manager:
   Class: ""
-  Name: root
+  Displays:
+    - Alpha: 0.5
+      Cell Size: 1
+      Class: rviz_default_plugins/Grid
+      Color: 160; 160; 164
+      Enabled: true
+      Line Style:
+        Line Width: 0.029999999329447746
+        Value: Lines
+      Name: Grid
+      Normal Cell Count: 0
+      Offset:
+        X: 0
+        Y: 0
+        Z: 0
+      Plane: XY
+      Plane Cell Count: 20
+      Reference Frame: <Fixed Frame>
+      Value: true
+    - Alpha: 1
+      Class: rviz_default_plugins/RobotModel
+      Collision Enabled: false
+      Description File: ""
+      Description Source: Topic
+      Description Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /robot_description
+      Enabled: true
+      Links:
+        All Links Enabled: true
+        Expand Joint Details: false
+        Expand Link Details: false
+        Expand Tree: false
+        Link Tree Style: Links in Alphabetic Order
+        base_link:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        camera_accel_frame:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        camera_accel_optical_frame:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        camera_bottom_screw_frame:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        camera_color_frame:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        camera_color_optical_frame:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        camera_depth_frame:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        camera_depth_optical_frame:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        camera_gyro_frame:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        camera_gyro_optical_frame:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        camera_imu_optical_frame:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        camera_infra1_frame:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        camera_infra1_optical_frame:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        camera_infra2_frame:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        camera_infra2_optical_frame:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        camera_link:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        chassis_link:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        fl_wheel_link:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        fr_wheel_link:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        imu_link:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+        lidar_link:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        rl_wheel_link:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        rr_wheel_link:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        sensor_shelf_link:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        spool_drum_link:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+        spool_mount_link:
+          Alpha: 1
+          Show Axes: false
+          Show Trail: false
+          Value: true
+      Mass Properties:
+        Inertia: false
+        Mass: false
+      Name: RobotModel
+      TF Prefix: ""
+      Update Interval: 0
+      Value: true
+      Visual Enabled: true
+    - Class: rviz_default_plugins/TF
+      Enabled: true
+      Filter (blacklist): ""
+      Filter (whitelist): ""
+      Frame Timeout: 15
+      Frames:
+        All Enabled: true
+        base_link:
+          Value: true
+        camera_accel_frame:
+          Value: true
+        camera_accel_optical_frame:
+          Value: true
+        camera_bottom_screw_frame:
+          Value: true
+        camera_color_frame:
+          Value: true
+        camera_color_optical_frame:
+          Value: true
+        camera_depth_frame:
+          Value: true
+        camera_depth_optical_frame:
+          Value: true
+        camera_gyro_frame:
+          Value: true
+        camera_gyro_optical_frame:
+          Value: true
+        camera_imu_optical_frame:
+          Value: true
+        camera_infra1_frame:
+          Value: true
+        camera_infra1_optical_frame:
+          Value: true
+        camera_infra2_frame:
+          Value: true
+        camera_infra2_optical_frame:
+          Value: true
+        camera_link:
+          Value: true
+        chassis_link:
+          Value: true
+        fl_wheel_link:
+          Value: true
+        fr_wheel_link:
+          Value: true
+        imu_link:
+          Value: true
+        lidar_link:
+          Value: true
+        map:
+          Value: true
+        odom:
+          Value: true
+        rl_wheel_link:
+          Value: true
+        rr_wheel_link:
+          Value: true
+        sensor_shelf_link:
+          Value: true
+        spool_drum_link:
+          Value: true
+        spool_mount_link:
+          Value: true
+      Marker Scale: 0.4000000059604645
+      Name: TF
+      Show Arrows: false
+      Show Axes: true
+      Show Names: true
+      Tree:
+        map:
+          odom:
+            base_link:
+              chassis_link:
+                fl_wheel_link:
+                  {}
+                fr_wheel_link:
+                  {}
+                imu_link:
+                  {}
+                lidar_link:
+                  {}
+                rl_wheel_link:
+                  {}
+                rr_wheel_link:
+                  {}
+                sensor_shelf_link:
+                  camera_bottom_screw_frame:
+                    camera_link:
+                      camera_accel_frame:
+                        camera_accel_optical_frame:
+                          {}
+                      camera_color_frame:
+                        camera_color_optical_frame:
+                          {}
+                      camera_depth_frame:
+                        camera_depth_optical_frame:
+                          {}
+                      camera_gyro_frame:
+                        camera_gyro_optical_frame:
+                          camera_imu_optical_frame:
+                            {}
+                      camera_infra1_frame:
+                        camera_infra1_optical_frame:
+                          {}
+                      camera_infra2_frame:
+                        camera_infra2_optical_frame:
+                          {}
+                spool_mount_link:
+                  spool_drum_link:
+                    {}
+      Update Interval: 0
+      Value: true
+    - Class: rviz_common/Group
+      Displays:
+        - Alpha: 1
+          Autocompute Intensity Bounds: true
+          Autocompute Value Bounds:
+            Max Value: 10
+            Min Value: -10
+            Value: true
+          Axis: Z
+          Channel Name: intensity
+          Class: rviz_default_plugins/LaserScan
+          Color: 255; 85; 0
+          Color Transformer: FlatColor
+          Decay Time: 0
+          Enabled: true
+          Invert Rainbow: false
+          Max Color: 255; 255; 255
+          Max Intensity: 4096
+          Min Color: 0; 0; 0
+          Min Intensity: 0
+          Name: LaserScan
+          Position Transformer: XYZ
+          Selectable: true
+          Size (Pixels): 3
+          Size (m): 0.029999999329447746
+          Style: Points
+          Topic:
+            Depth: 5
+            Durability Policy: Volatile
+            Filter size: 10
+            History Policy: Keep Last
+            Reliability Policy: Best Effort
+            Value: /scan
+          Use Fixed Frame: true
+          Use rainbow: true
+          Value: true
+        - Class: rviz_default_plugins/Image
+          Enabled: true
+          Max Value: 1
+          Median window: 5
+          Min Value: 0
+          Name: Camera Color (sim only)
+          Normalize Range: true
+          Topic:
+            Depth: 5
+            Durability Policy: Volatile
+            History Policy: Keep Last
+            Reliability Policy: Best Effort
+            Value: /camera/camera/color/image_raw
+          Value: true
+        - Alpha: 1
+          Autocompute Intensity Bounds: true
+          Autocompute Value Bounds:
+            Max Value: 10
+            Min Value: -10
+            Value: true
+          Axis: Z
+          Channel Name: intensity
+          Class: rviz_default_plugins/PointCloud2
+          Color: 255; 255; 255
+          Color Transformer: RGB8
+          Decay Time: 0
+          Enabled: false
+          Invert Rainbow: false
+          Max Color: 255; 255; 255
+          Max Intensity: 4096
+          Min Color: 0; 0; 0
+          Min Intensity: 0
+          Name: Depth Cloud
+          Position Transformer: ""
+          Selectable: true
+          Size (Pixels): 3
+          Size (m): 0.009999999776482582
+          Style: Points
+          Topic:
+            Depth: 5
+            Durability Policy: Volatile
+            History Policy: Keep Last
+            Reliability Policy: Best Effort
+            Value: /camera/camera/depth/color/points
+          Use Fixed Frame: true
+          Use rainbow: true
+          Value: false
+        - Angle Tolerance: 0.10000000149011612
+          Class: rviz_default_plugins/Odometry
+          Covariance:
+            Orientation:
+              Alpha: 0.5
+              Color: 255; 255; 127
+              Color Style: Unique
+              Frame: Local
+              Offset: 1
+              Scale: 1
+              Value: true
+            Position:
+              Alpha: 0.30000001192092896
+              Color: 204; 51; 204
+              Scale: 1
+              Value: true
+            Value: true
+          Enabled: false
+          Keep: 100
+          Name: EKF Odometry
+          Position Tolerance: 0.10000000149011612
+          Shape:
+            Alpha: 1
+            Axes Length: 1
+            Axes Radius: 0.10000000149011612
+            Color: 0; 255; 127
+            Head Length: 0.10000000149011612
+            Head Radius: 0.05999999865889549
+            Shaft Length: 0.30000001192092896
+            Shaft Radius: 0.029999999329447746
+            Value: Arrow
+          Topic:
+            Depth: 5
+            Durability Policy: Volatile
+            Filter size: 10
+            History Policy: Keep Last
+            Reliability Policy: Reliable
+            Value: /odometry/filtered
+          Value: false
+        # spool_sim.launch.py (use_spool_sim:=true).
+        - Class: rviz_default_plugins/MarkerArray
+          Enabled: true
+          Name: Cable Spool
+          Namespaces: {}
+          Topic:
+            Depth: 5
+            Durability Policy: Volatile
+            History Policy: Keep Last
+            Reliability Policy: Reliable
+            Value: /spool/markers
+          Value: true
+      Enabled: true
+      Name: Sensors
+    - Class: rviz_common/Group
+      Displays:
+        - Alpha: 0.699999988079071
+          Binary representation: false
+          Binary threshold: 100
+          Class: rviz_default_plugins/Map
+          Color Scheme: map
+          Draw Behind: false
+          Enabled: true
+          Name: Map
+          Topic:
+            Depth: 1
+            Durability Policy: Transient Local
+            Filter size: 10
+            History Policy: Keep Last
+            Reliability Policy: Reliable
+            Value: /map
+          Update Topic:
+            Depth: 5
+            Durability Policy: Volatile
+            History Policy: Keep Last
+            Reliability Policy: Reliable
+            Value: /map_updates
+          Use Timestamp: false
+          Value: true
+        - Alpha: 0.5
+          Binary representation: false
+          Binary threshold: 100
+          Class: rviz_default_plugins/Map
+          Color Scheme: costmap
+          Draw Behind: false
+          Enabled: false
+          Name: Global Costmap
+          Topic:
+            Depth: 1
+            Durability Policy: Transient Local
+            Filter size: 10
+            History Policy: Keep Last
+            Reliability Policy: Reliable
+            Value: /global_costmap/costmap
+          Update Topic:
+            Depth: 5
+            Durability Policy: Volatile
+            History Policy: Keep Last
+            Reliability Policy: Reliable
+            Value: /global_costmap/costmap_updates
+          Use Timestamp: false
+          Value: false
+        - Alpha: 0.6000000238418579
+          Binary representation: false
+          Binary threshold: 100
+          Class: rviz_default_plugins/Map
+          Color Scheme: costmap
+          Draw Behind: false
+          Enabled: true
+          Name: Local Costmap
+          Topic:
+            Depth: 1
+            Durability Policy: Transient Local
+            Filter size: 10
+            History Policy: Keep Last
+            Reliability Policy: Reliable
+            Value: /local_costmap/costmap
+          Update Topic:
+            Depth: 5
+            Durability Policy: Volatile
+            History Policy: Keep Last
+            Reliability Policy: Reliable
+            Value: /local_costmap/costmap_updates
+          Use Timestamp: false
+          Value: true
+        - Alpha: 1
+          Buffer Length: 1
+          Class: rviz_default_plugins/Path
+          Color: 0; 12; 255
+          Enabled: true
+          Head Diameter: 0.30000001192092896
+          Head Length: 0.20000000298023224
+          Length: 0.30000001192092896
+          Line Style: Lines
+          Line Width: 0.029999999329447746
+          Name: Global Plan
+          Offset:
+            X: 0
+            Y: 0
+            Z: 0
+          Pose Color: 255; 85; 255
+          Pose Style: None
+          Radius: 0.029999999329447746
+          Shaft Diameter: 0.10000000149011612
+          Shaft Length: 0.10000000149011612
+          Topic:
+            Depth: 5
+            Durability Policy: Volatile
+            Filter size: 10
+            History Policy: Keep Last
+            Reliability Policy: Reliable
+            Value: /plan
+          Value: true
+        - Alpha: 1
+          Buffer Length: 1
+          Class: rviz_default_plugins/Path
+          Color: 0; 255; 0
+          Enabled: true
+          Head Diameter: 0.30000001192092896
+          Head Length: 0.20000000298023224
+          Length: 0.30000001192092896
+          Line Style: Lines
+          Line Width: 0.029999999329447746
+          Name: Local Plan
+          Offset:
+            X: 0
+            Y: 0
+            Z: 0
+          Pose Color: 255; 85; 255
+          Pose Style: None
+          Radius: 0.029999999329447746
+          Shaft Diameter: 0.10000000149011612
+          Shaft Length: 0.10000000149011612
+          Topic:
+            Depth: 5
+            Durability Policy: Volatile
+            Filter size: 10
+            History Policy: Keep Last
+            Reliability Policy: Reliable
+            Value: /local_plan
+          Value: true
+        - Alpha: 1
+          Class: rviz_default_plugins/Polygon
+          Color: 25; 255; 0
+          Enabled: true
+          Name: Footprint
+          Topic:
+            Depth: 5
+            Durability Policy: Volatile
+            Filter size: 10
+            History Policy: Keep Last
+            Reliability Policy: Reliable
+            Value: /local_costmap/published_footprint
+          Value: true
+      Enabled: true
+      Name: Nav2
+    - Alpha: 1
+      Auto Size:
+        Auto Size Factor: 1
+        Value: true
+      Autocompute Intensity Bounds: true
+      Autocompute Value Bounds:
+        Max Value: 10
+        Min Value: -10
+        Value: true
+      Axis: Z
+      CameraInfo Topic: /camera/camera/depth/camera_info
+      Channel Name: intensity
+      Class: rviz_default_plugins/DepthCloud
+      Color: 255; 255; 255
+      Color Image Topic: ""
+      Color Transformer: RGB8
+      Color Transport Hint: raw
+      Decay Time: 0
+      Depth Map Topic: /camera/camera/depth/image_rect_raw
+      Depth Map Transport Hint: raw
+      Enabled: true
+      Invert Rainbow: false
+      Max Color: 255; 255; 255
+      Max Intensity: 4096
+      Min Color: 0; 0; 0
+      Min Intensity: 0
+      Name: DepthCloud
+      Occlusion Compensation:
+        Occlusion Time-Out: 30
+        Value: false
+      Position Transformer: XYZ
+      Queue Size: 5
+      Reliability Policy: Best effort
+      Selectable: true
+      Size (Pixels): 3
+      Style: Flat Squares
+      Topic Filter: true
+      Use Fixed Frame: true
+      Use rainbow: true
+      Value: true
+  Enabled: true
   Global Options:
     Background Color: 48; 48; 48
     Fixed Frame: map
     Frame Rate: 30
-  Enabled: true
-
-  Displays:
-    - Class: rviz_default_plugins/Grid
-      Name: Grid
-      Enabled: true
-      Cell Size: 1
-      Plane Cell Count: 20
-      Color: 160; 160; 164
-      Reference Frame: <Fixed Frame>
-
-    - Class: rviz_default_plugins/RobotModel
-      Name: RobotModel
-      Enabled: true
-      Description Source: Topic
-      Description Topic:
-        Value: /robot_description
-        Depth: 5
-        Durability Policy: Volatile
-        Reliability Policy: Reliable
-      Alpha: 1
-      Visual Enabled: true
-      Collision Enabled: false
-
-    - Class: rviz_default_plugins/TF
-      Name: TF
-      Enabled: true
-      Marker Scale: 0.4
-      Show Names: true
-      Show Axes: true
-      Show Arrows: false
-      Update Interval: 0
-
-    - Class: rviz_common/Group
-      Name: Sensors
-      Enabled: true
-      Displays:
-        - Class: rviz_default_plugins/LaserScan
-          Name: LaserScan
-          Enabled: true
-          Topic:
-            Value: /scan
-            Depth: 5
-            Durability Policy: Volatile
-            Reliability Policy: Best Effort
-          Size (m): 0.03
-          Style: Points
-          Color: 255; 85; 0
-          Color Transformer: FlatColor
-          Decay Time: 0
-
-        # SIM ONLY. Hardware runs the D456 depth-only for the Pi 5 (enable_color: false
-        # in circe_bringup/config/realsense_d456.yaml), so this topic does not exist on
-        # the real robot. The gz rgbd_camera still renders colour, which is cheap on a
-        # dev box and useful for visual checks.
-        - Class: rviz_default_plugins/Image
-          Name: Camera Color (sim only)
-          Enabled: true
-          Topic:
-            Value: /camera/camera/color/image_raw
-            Depth: 5
-            Durability Policy: Volatile
-            Reliability Policy: Best Effort
-
-        # If this cloud appears rotated ~90 degrees, the rgbd_camera's gz_frame_id
-        # optical-frame convention is wrong -- see the note in realsense_d456.urdf.xacro.
-        - Class: rviz_default_plugins/PointCloud2
-          Name: Depth Cloud
-          Enabled: false
-          Topic:
-            Value: /camera/camera/depth/color/points
-            Depth: 5
-            Durability Policy: Volatile
-            Reliability Policy: Best Effort
-          Size (m): 0.01
-          Style: Points
-          Color Transformer: RGB8
-          Decay Time: 0
-
-        - Class: rviz_default_plugins/Odometry
-          Name: EKF Odometry
-          Enabled: false
-          Topic:
-            Value: /odometry/filtered
-            Depth: 5
-            Durability Policy: Volatile
-            Reliability Policy: Reliable
-          Keep: 100
-          Shape:
-            Alpha: 1
-            Color: 0; 255; 127
-            Shaft Length: 0.3
-            Shaft Radius: 0.03
-            Head Length: 0.1
-            Head Radius: 0.06
-
-    - Class: rviz_common/Group
-      Name: Nav2
-      Enabled: true
-      Displays:
-        - Class: rviz_default_plugins/Map
-          Name: Map
-          Enabled: true
-          Topic:
-            Value: /map
-            Depth: 1
-            Durability Policy: Transient Local
-            Reliability Policy: Reliable
-          Color Scheme: map
-          Alpha: 0.7
-
-        - Class: rviz_default_plugins/Map
-          Name: Global Costmap
-          Enabled: false
-          Topic:
-            Value: /global_costmap/costmap
-            Depth: 1
-            Durability Policy: Transient Local
-            Reliability Policy: Reliable
-          Color Scheme: costmap
-          Alpha: 0.5
-
-        - Class: rviz_default_plugins/Map
-          Name: Local Costmap
-          Enabled: true
-          Topic:
-            Value: /local_costmap/costmap
-            Depth: 1
-            Durability Policy: Transient Local
-            Reliability Policy: Reliable
-          Color Scheme: costmap
-          Alpha: 0.6
-
-        - Class: rviz_default_plugins/Path
-          Name: Global Plan
-          Enabled: true
-          Topic:
-            Value: /plan
-            Depth: 5
-            Durability Policy: Volatile
-            Reliability Policy: Reliable
-          Color: 0; 12; 255
-          Line Style: Lines
-
-        - Class: rviz_default_plugins/Path
-          Name: Local Plan
-          Enabled: true
-          Topic:
-            Value: /local_plan
-            Depth: 5
-            Durability Policy: Volatile
-            Reliability Policy: Reliable
-          Color: 0; 255; 0
-          Line Style: Lines
-
-        - Class: rviz_default_plugins/Polygon
-          Name: Footprint
-          Enabled: true
-          Topic:
-            Value: /local_costmap/published_footprint
-            Depth: 5
-            Durability Policy: Volatile
-            Reliability Policy: Reliable
-          Color: 25; 255; 0
-
+  Name: root
   Tools:
     - Class: rviz_default_plugins/MoveCamera
     - Class: rviz_default_plugins/Select
@@ -206,21 +619,24 @@ Visualization Manager:
     - Class: rviz_default_plugins/Measure
       Line color: 128; 128; 0
     - Class: rviz_default_plugins/SetInitialPose
+      Covariance x: 0.25
+      Covariance y: 0.25
+      Covariance yaw: 0.06853891909122467
       Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
         Value: /initialpose
     - Class: rviz_default_plugins/PublishPoint
+      Single click: true
       Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
         Value: /clicked_point
     - Class: nav2_rviz_plugins/GoalTool
-    # *** SECOND GOAL TOOL: LONG-RANGE MISSIONS. ***
-    # The Nav2 Goal tool above publishes /goal_pose, which goes STRAIGHT to Nav2 and is
-    # refused for anything past the global costmap's ~30 m rolling half-width. This one
-    # publishes /mission_goal, which circe_nav/scripts/cable_mission.py chunks into legs
-    # (launch with use_mission:=true). Both are kept because they mean different things:
-    #   /goal_pose     one-way, direct, short goals
-    #   /mission_goal  chunked, drives out on odom and RETURNS HOME on map
-    # Do not repoint the Nav2 Goal tool at /mission_goal -- every casual click would
-    # then also drive the rover all the way back to its start.
     - Class: rviz_default_plugins/SetGoal
       Topic:
         Depth: 5
@@ -228,25 +644,46 @@ Visualization Manager:
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /mission_goal
-
+  Transformation:
+    Current:
+      Class: rviz_default_plugins/TF
+  Value: true
   Views:
     Current:
       Class: rviz_default_plugins/Orbit
-      Name: Current View
-      Distance: 12
-      Pitch: 0.85
-      Yaw: 2.4
+      Distance: 15.316877365112305
+      Enable Stereo Rendering:
+        Stereo Eye Separation: 0.05999999865889549
+        Stereo Focal Distance: 1
+        Swap Stereo Eyes: false
+        Value: false
       Focal Point:
-        X: 0
-        Y: 0
-        Z: 0
+        X: -0.07809150218963623
+        Y: 0.07824382185935974
+        Z: 0.3954795002937317
+      Focal Shape Fixed Size: true
+      Focal Shape Size: 0.05000000074505806
+      Invert Z Axis: false
+      Name: Current View
+      Near Clip Distance: 0.009999999776482582
+      Pitch: 0.7849999070167542
       Target Frame: <Fixed Frame>
+      Value: Orbit (rviz_default_plugins)
+      Yaw: 3.195010185241699
     Saved: ~
-
 Window Geometry:
-  Height: 900
-  Width: 1500
+  Camera Color (sim only):
+    collapsed: false
   Displays:
     collapsed: false
+  Height: 1011
+  Hide Left Dock: false
+  Hide Right Dock: false
+  Navigation 2:
+    collapsed: false
+  QMainWindow State: 000000ff00000000fd0000000200000000000001c900000395fc0200000003fb0000002e00430061006d00650072006100200043006f006c006f00720020002800730069006d0020006f006e006c00790029010000003f000000ef0000001700fffffffb000000100044006900730070006c006100790073010000013400000117000000cc00fffffffb0000000a00560069006500770073010000025100000183000000a900ffffff00000001000001af00000395fc0200000001fb00000018004e0061007600690067006100740069006f006e00200032010000003f00000395000001f800ffffff000003ba0000039500000004000000040000000800000008fc0000000100000002000000010000000a0054006f006f006c00730100000000ffffffff0000000000000000
   Views:
     collapsed: false
+  Width: 1854
+  X: 1986
+  Y: 32

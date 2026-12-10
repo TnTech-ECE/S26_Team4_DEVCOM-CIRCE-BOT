@@ -1,0 +1,76 @@
+CIRCE: one-time setup so the USB reset needs no password
+==========================================================
+Written 2026-11-13. Do this ONCE on the Pi. After it, anyone logged in as devcom can run
+the USB reset after an e-stop without typing a password.
+
+NOTE: as of 2026-11-13 this setup has not been run yet, and the reset itself has not been
+tried on real hardware (only its logic was tested).
+
+
+What gets installed
+-------------------
+  /usr/local/sbin/circe_usb_reset     a root-owned COPY of the reset script
+  /etc/sudoers.d/circe-usb-reset      one rule: devcom may run that one script as root,
+                                      with no password
+
+The rule covers only that script. Nothing else gains password-less sudo. The script is a
+root-owned copy on purpose: if the rule pointed at the file in circe_ws, anyone who could
+edit that file could run anything as root.
+
+
+Option A: the installer (recommended)
+-------------------------------------
+1. Run the installer (asks for the sudo password this one time):
+
+     sudo ~/circe_ws/src/circe_bringup/scripts/install_usb_reset.sh
+
+   For a user other than devcom, add the name at the end:
+
+     sudo ~/circe_ws/src/circe_bringup/scripts/install_usb_reset.sh otheruser
+
+2. Check it. This must print the device list and must NOT ask for a password:
+
+     sudo -n /usr/local/sbin/circe_usb_reset status
+
+
+Option B: by hand (same result)
+-------------------------------
+1. Copy the script, owned by root:
+
+     sudo install -o root -g root -m 0755 \
+         ~/circe_ws/src/circe_bringup/scripts/circe_usb_reset /usr/local/sbin/circe_usb_reset
+
+2. Open a new sudoers file with visudo (it checks the syntax before saving; a broken
+   sudoers file can lock you out of sudo, so do not edit it with a plain editor):
+
+     sudo visudo -f /etc/sudoers.d/circe-usb-reset
+
+3. Put this one line in it, save and exit:
+
+     devcom ALL=(root) NOPASSWD: /usr/local/sbin/circe_usb_reset
+
+4. Check it:
+
+     sudo -n /usr/local/sbin/circe_usb_reset status
+
+
+After changing the script
+-------------------------
+/usr/local/sbin/circe_usb_reset is a copy. If circe_usb_reset in circe_ws is edited, run
+the installer again (Option A step 1) or the old copy keeps being used.
+
+
+To undo
+-------
+     sudo rm /etc/sudoers.d/circe-usb-reset /usr/local/sbin/circe_usb_reset
+
+
+If it still asks for a password
+-------------------------------
+  - Run it with the full path: sudo -n /usr/local/sbin/circe_usb_reset ...
+    The rule matches that exact path only.
+  - Check the rule exists and names the right user:
+        sudo cat /etc/sudoers.d/circe-usb-reset
+  - Check who you are logged in as:   whoami
+
+See USB_RESET_COMMANDS.txt for how to use the reset.

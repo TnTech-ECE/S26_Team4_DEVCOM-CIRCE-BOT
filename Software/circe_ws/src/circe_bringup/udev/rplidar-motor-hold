@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Keep the RPLidar A1's motor stopped whenever no driver is using it.
+
+    rplidar-motor-hold [/dev/rplidar]      # normally run by rplidar-motor-hold.service
+
+The A1's motor is wired to its CP2102 adapter's DTR line: asserted = stop, de-asserted =
+spin. An unopened port leaves DTR de-asserted, and the cp210x kernel driver disables the
+UART on the last close, which releases DTR too -- so the motor spun from boot and after
+every driver exit. Holding the port open with DTR asserted fixes both:
+
+  - sllidar_node opens the same port (it takes no exclusive lock), clears DTR -> spins
+  - on shutdown it asserts DTR -> stops, and since this process still holds the port
+    open, the UART stays enabled and the motor stays stopped
+
+Never reads the port, so every scan byte still goes to the driver.
+
+When the lidar re-enumerates under a running bringup (a USB controller reset after an
+e-stop resets the lidar too when they share a controller; 2026-11-22 00:24), udev starts
+this service again for the new port, and two things used to go wrong:
+  - sllidar_node kept reading the old, deleted /dev/ttyUSBn and never exited: no /scan.
+  - opening a tty asserts DTR, so this service stopped the motor under a driver that had
+    opened the new port first: lidar not spinning although the bringup was running.
+So once a second it also checks the sllidar_node processes (/proc, needs root):
+  - one holding a deleted ttyUSB -> SIGTERM (SIGKILL after 5 s); launch respawns it
+    (respawn=True in sensors.launch.py) on the new /dev/rplidar
+  - a driver already on the port when this opened -> release DTR (motor back to it)
+  - the driver left the port -> assert DTR (also stops a motor a crashed driver left on)
+"""
+
+import fcntl
+import os
+import re
+import signal
+import struct
+import sys
+import termios
+import time
+
+DRIVER = 'sllidar_node'      # /proc/<pid>/comm
+STALE = re.compile(os.environ.get('RPLIDAR_HOLD_TEST_STALE_RE',     # test hook only
+                                   r'^/dev/ttyUSB\d+ \(deleted\)$'))
+PERIOD = 1.0
+
+dev = sys.argv[1] if len(sys.argv) > 1 else '/dev/rplidar'
+
+
+def log(msg):
+    print(f'rplidar-motor-hold: {msg}', flush=True)
+
+
+def set_dtr(fd, on):
+    try:
+        fcntl.ioctl(fd, termios.TIOCMBIS if on else termios.TIOCMBIC,
+                    struct.pack('I', termios.TIOCM_DTR))
+    except OSError as exc:
+        log(f'cannot {"assert" if on else "release"} DTR: {exc}')
+
+
+def driver_fds():
+    """{pid: [fd link targets]} for every running sllidar_node."""
+    out = {}
+    for pid in os.listdir('/proc'):
+        if not pid.isdigit():
+            continue
+        try:
+            with open(f'/proc/{pid}/comm') as f:
+                if f.read().strip() != DRIVER:
+                    continue
+            fd_dir = f'/proc/{pid}/fd'
+            links = []
+            for n in os.listdir(fd_dir):
+                try:
+                    links.append(os.readlink(f'{fd_dir}/{n}'))
+                except OSError:
+                    pass
+            out[int(pid)] = links
+        except OSError:
+            continue        # exited meanwhile, or not ours to read
+    return out
+
+
+real = os.path.realpath(dev)
+fd = os.open(dev, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)   # opening asserts DTR
+set_dtr(fd, True)
+log(f'holding {dev} ({real}) open with DTR asserted (motor stopped)')
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+
+first = True
+had_driver = False
+stopping = {}               # pid -> when SIGTERM was sent
+while True:
+    on_port = False
+    for pid, links in driver_fds().items():
+        if real in links:
+            on_port = True
+        elif any(STALE.match(l) for l in links):
+            sent = stopping.get(pid)
+            try:
+                if sent is None:
+                    log(f'{DRIVER} pid {pid} is still reading a lidar port that no longer '
+                        f'exists; stopping it so launch restarts it on {dev}')
+                    os.kill(pid, signal.SIGTERM)
+                    stopping[pid] = time.monotonic()
+                elif time.monotonic() - sent > 5.0:
+                    log(f'{DRIVER} pid {pid} ignored SIGTERM for 5 s; SIGKILL')
+                    os.kill(pid, signal.SIGKILL)
+                    stopping[pid] = time.monotonic() + 3600     # once
+            except ProcessLookupError:
+                pass
+    stopping = {p: t for p, t in stopping.items() if os.path.exists(f'/proc/{p}')}
+
+    if on_port and first:
+        set_dtr(fd, False)
+        log(f'{DRIVER} already had the port when this started: motor released to it')
+    elif had_driver and not on_port:
+        set_dtr(fd, True)
+        log(f'{DRIVER} left the port: motor stopped')
+    elif on_port and not had_driver:
+        log(f'{DRIVER} opened the port (it runs the motor)')
+    had_driver, first = on_port, False
+    time.sleep(PERIOD)

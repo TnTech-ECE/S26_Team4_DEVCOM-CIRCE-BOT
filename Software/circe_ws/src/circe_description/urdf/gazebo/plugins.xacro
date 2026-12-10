@@ -36,6 +36,17 @@
             <topic>/joint_states</topic>
         </plugin>
 
+        <!-- Spool drum follows spool_sim's angle (circe_gazebo spool_sim.launch.py
+             use_gazebo:=true). Velocity commands: no PID to tune against the joint damping. -->
+        <plugin filename="gz-sim-joint-position-controller-system"
+                name="gz::sim::systems::JointPositionController">
+            <joint_name>spool_drum_to_mount</joint_name>
+            <topic>/spool/drum_position_cmd</topic>
+            <use_velocity_commands>true</use_velocity_commands>
+            <cmd_max>20</cmd_max>
+            <cmd_min>-20</cmd_min>
+        </plugin>
+
         <!-- Ground truth for measuring localization error. Sim only; never used by navigation. -->
         <plugin filename="gz-sim-odometry-publisher-system"
                 name="gz::sim::systems::OdometryPublisher">

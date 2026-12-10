@@ -77,6 +77,13 @@
   gz_type_name: "gz.msgs.PointCloudPacked"
   direction: GZ_TO_ROS
 
+# Spool drum angle from spool_sim (spool_sim.launch.py use_gazebo:=true).
+- ros_topic_name: "/spool/drum_position_cmd"
+  gz_topic_name: "/spool/drum_position_cmd"
+  ros_type_name: "std_msgs/msg/Float64"
+  gz_type_name: "gz.msgs.Double"
+  direction: ROS_TO_GZ
+
 # Sim-only ground truth for measuring localisation error. Nav stack must never use it.
 - ros_topic_name: "/ground_truth/odom"
   gz_topic_name: "/ground_truth/odom"

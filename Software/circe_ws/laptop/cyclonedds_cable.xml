@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- Laptop side of the direct Ethernet cable to the Pi (field use: no Wi-Fi or internet
+     needed). Used by env.sh when CIRCE_CABLE=1:
+       CIRCE_CABLE=1 ~/circe_ws/laptop/view_robot.sh
+     The Pi needs nothing extra: its normal /etc/cyclonedds/rover.xml (pi/cyclonedds_rover.xml)
+     is lo + eth0, and eth0 keeps 192.168.50.2 with or without a cable.
+
+     - Interface by ADDRESS, not name: circe-dhcp on the Pi gives every laptop on the cable
+       192.168.50.1, while the port name differs per laptop (enp45s0, enx..., eth0). ROS
+       stays off Wi-Fi and Tailscale even when they are up. The laptop must already have
+       192.168.50.1 when RViz starts, or Cyclone stops with "does not match an available
+       interface" (env.sh checks this first).
+     - Peer 192.168.50.2: the Pi. Discovery is normally by multicast on the cable; the peer
+       entry is a unicast fallback.
+     - SPDPInterval 5 s (default 30 s): how often this laptop re-announces itself. After the
+       cable has been out longer than the 10 s lease, both ends have forgotten each other;
+       the laptop's next announcement makes every Pi node answer, so RViz comes back within
+       about 5 s instead of up to 30 s. Laptop only; the Pi is unchanged.
+     - No receive-buffer block: Cyclone asks for 1 MB by itself and gets it once
+       net.core.rmem_max allows it (setup.sh sets that). Without the sysctl it still works,
+       with a smaller buffer that can drop large costmap/map messages. -->
+<CycloneDDS xmlns="https://cdds.io/config">
+  <Domain Id="any">
+    <General>
+      <Interfaces>
+        <NetworkInterface address="192.168.50.1"/>
+      </Interfaces>
+    </General>
+    <Discovery>
+      <Peers>
+        <Peer Address="192.168.50.2"/>
+      </Peers>
+      <SPDPInterval>5s</SPDPInterval>
+    </Discovery>
+  </Domain>
+</CycloneDDS>

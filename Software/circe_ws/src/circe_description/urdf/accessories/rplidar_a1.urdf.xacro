@@ -1,19 +1,26 @@
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="rplidar_a1">
 
     <!--
-      RPLidar A1 (A1M8) on a riser on chassis_link; lidar_link is the scan plane
-      (0.295 m above ground, clearing the tyres). Mount offsets need verifying on the build.
-      circe_sensor_mast.urdf.xacro derives the camera shelf height from these values.
+      RPLidar A1 (A1M8) sitting flat on the chassis top, centred between the front wheels
+      on the front axle line, motor/cable end facing the rear. lidar_link is the scan plane:
+      0.104 m above chassis_link = 0.229 m above ground (terrain.yaml lidar_height).
+      The scan plane is below the tyre tops, so scan_sector_filter.yaml keeps only the
+      front +/-60 deg. circe_sensor_mast.urdf.xacro uses chassis_top_z for the camera deck.
+      Include after the wheel properties in circe_rover.urdf.xacro (uses wheel_x_offset).
     -->
     <xacro:property name="a1_scan_plane_z" value="0.041" />
     <xacro:property name="a1_base_height" value="0.020" />
 
     <xacro:property name="chassis_top_z" value="0.0630" />
-    <xacro:property name="lidar_mount_x" value="0.18" />
+    <!-- Front axle line (same x as the front wheel joints). -->
+    <xacro:property name="lidar_mount_x" value="${wheel_x_offset + front_flipper_x_offset}" />
     <xacro:property name="lidar_mount_y" value="0.0" />
-    <xacro:property name="lidar_mount_z" value="0.170" />
-    <!-- 180 deg yaw: scan_sector_filter.yaml's rear mask depends on it. Change both together. -->
-    <xacro:property name="lidar_mount_yaw" value="3.1415" />
+    <xacro:property name="lidar_mount_z" value="${chassis_top_z + a1_scan_plane_z}" />
+    <!-- pi: motor faces the rear. sllidar_ros2 publishes angle = pi - device angle, so
+         lidar_link +x points at the motor, i.e. bearing 0 is the rover's REAR (the mesh's
+         motor tail is on +x too). scan_sector_filter.yaml's mask depends on this: change
+         both together. scan_pitch_filter.py reads it from /tf_static, so it follows. -->
+    <xacro:property name="lidar_mount_yaw" value="${pi}" />
     <!-- base + rotor = datasheet 60 mm. -->
     <xacro:property name="a1_rotor_height" value="0.040" />
     <xacro:property name="a1_rotor_radius" value="0.0355" />

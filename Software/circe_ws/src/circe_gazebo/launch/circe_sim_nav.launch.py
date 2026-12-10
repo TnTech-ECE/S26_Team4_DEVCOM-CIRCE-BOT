@@ -2,6 +2,7 @@
 """CIRCE in Gazebo with EKF, SLAM and Nav2, layered like circe_bringup.launch.py.
 
     ros2 launch circe_gazebo circe_sim_nav.launch.py [use_slam:=false] [use_nav2:=false]
+                                                     [use_spool_sim:=true]
 
 Reuses circe_nav launch files unchanged (use_sim_time is passed as an override).
 Layers are chained by circe_bringup's wait_for.py gates, not timers:
@@ -162,6 +163,8 @@ def generate_launch_description():
                         use_mission=LaunchConfiguration('use_mission'),
                         mission_leg_max=LaunchConfiguration('mission_leg_max'),
                         mission_handoff=LaunchConfiguration('mission_handoff'),
+                        mission_return_home=LaunchConfiguration('mission_return_home'),
+                        mission_stop_on_failure=LaunchConfiguration('mission_stop_on_failure'),
                         use_respawn=LaunchConfiguration('use_respawn'),
                     ).items())
 
@@ -175,6 +178,12 @@ def generate_launch_description():
             ['--topic', use_nav2, '/global_costmap/costmap'],
         ])
 
+    # ---- Cable spool (circe_teensy firmware on a simulated Teensy) ----------------------
+    # Outside the chain: it only needs /odometry/filtered, and waits for it.
+    spool = _include('circe_gazebo', 'spool_sim.launch.py',
+                     condition=IfCondition(LaunchConfiguration('use_spool_sim')),
+                     arguments={'use_gazebo': 'true'}.items())
+
     # ---- Health monitoring -------------------------------------------------------------
     # Outside the chain so it keeps running when a gate fails.
     diagnostics = _include('circe_diagnostics', 'diagnostics.launch.py',
@@ -184,6 +193,7 @@ def generate_launch_description():
                                camera_imu='false',
                                use_perception=use_terrain,
                                use_slam=use_slam,
+                               use_nav2=LaunchConfiguration('use_nav2'),
                            ).items())
 
     ready = LogInfo(msg=(
@@ -211,12 +221,22 @@ def generate_launch_description():
             description='Start Nav2. Only meaningful once TF, /scan and odometry are '
                         'all verified clean -- which the gates now do before it starts.'),
         DeclareLaunchArgument(
-            'use_mission', default_value='false',
+            'use_mission', default_value='true',
             description='Start cable_mission.py: one far goal on /mission_goal becomes '
                         'a chain of legs Nav2 can plan, driven out on odom and home on '
-                        'map. Retarget RViz 2D Goal Pose to /mission_goal to use it.'),
-        DeclareLaunchArgument('mission_leg_max', default_value='20.0'),
+                        'map ("2D Goal Pose" in the sim RViz). It also starts/stops the '
+                        'spool (/spool/cmd) for every Nav2 goal; see use_spool_sim.'),
+        DeclareLaunchArgument('mission_leg_max', default_value='10.0'),
         DeclareLaunchArgument('mission_handoff', default_value='3.0'),
+        DeclareLaunchArgument(
+            'mission_return_home', default_value='false',
+            description='true = cable_mission drives back to where the mission started once '
+                        'the goal is reached. Default false (2026-12-03): stop at the goal, '
+                        'as on the rover.'),
+        DeclareLaunchArgument(
+            'mission_stop_on_failure', default_value='true',
+            description='cable_mission ends the mission when a leg fails (it keeps '
+                        'listening for the next goal). false skips to the next leg.'),
         DeclareLaunchArgument(
             'use_respawn', default_value='false',
             description='Respawn crashed Nav2 servers; the Nav2 lifecycle manager then '
@@ -229,6 +249,10 @@ def generate_launch_description():
                         '/scan_filtered, so false blinds them as well as the terrain '
                         'layer.'),
         DeclareLaunchArgument(
+            'use_spool_sim', default_value='false',
+            description='Simulate the cable spool: drum turns in Gazebo and RViz, cable '
+                        'drawn on /spool/markers. cable_mission.py arms it.'),
+        DeclareLaunchArgument(
             'use_diagnostics', default_value='true',
             description='Run circe_diagnostics, exactly as on the robot: the tree on '
                         '/diagnostics_agg and one overall level on '
@@ -240,6 +264,7 @@ def generate_launch_description():
 
         sim,
         diagnostics,
+        spool,
         gate_sim,
         _then(gate_sim, 'simulation', 'the EKF', ekf, gate_ekf),
         # Perception before SLAM: slam_toolbox reads /scan_filtered.

@@ -6,15 +6,22 @@
 
     # Forwarded as ODOM_SPEED for spool pay-out.
     odom_topic: /odometry/filtered
+    # exit_point: send the ground speed of the cable exit point (drum at spool_offset_x along
+    # base_link x), so turns, including turning in place, pay cable out instead of dragging it.
+    # linear_x: base_link forward speed only (before 2026-11-16).
+    spool_speed_mode: exit_point
+    spool_offset_x: -0.159
+    # Cable speed = rover (exit point) speed x gain x 1.03 (firmware OVERSPEED). Paying out
+    # faster than the rover keeps the cable slack on the ground (1.07 -> 1.10 total); winding
+    # in slower than the rover reverses never pulls it tight (0.92 -> 0.95 total). The 11-25
+    # runs paid out at ~0.5x: firmware GEAR_RATIO 1.0 on the 2:1 drive (fixed 11-26, now 4:1).
+    spool_payout_gain: 1.07
+    spool_windin_gain: 0.92
 
     # Also the spool watchdog: keep above ~4 Hz (PI_TIMEOUT_MS = 750 ms).
     heartbeat_hz: 5.0
 
     teensy_timeout_s: 3.0
-
-    # Rover driver's software e-stop.
-    estop_trigger_topic: /soft_estop/trigger
-    estop_reset_topic: /soft_estop/reset
 
     # Indexed by bms_id (src/bms.cpp).
     battery_topics: ['/battery/bms_0', '/battery/bms_1']
@@ -25,11 +32,31 @@
     # 1-sigma horizontal error per unit HDOP, m.
     gps_sigma_per_hdop: 2.5
 
-    # Indexed by sensor_id (src/ultrasonic.cpp).
+    # Indexed by sensor_id (src/ultrasonic.cpp). sensor_0 = Serial5 (pins 20/21) = the top
+    # sensor, above the camera; sensor_1 = Serial4 (pins 16/17) = the bottom one, on the
+    # chassis top. Frame poses: circe_bringup.launch.py ULTRASONIC_MOUNTS.
     ultrasonic_topics: ['/ultrasonic/sensor_0', '/ultrasonic/sensor_1']
     ultrasonic_frames: ['ultrasonic_0_link', 'ultrasonic_1_link']
 
     ultrasonic_fov_rad: 1.047
+
+    # The topics above carry a moving average of the OK readings:
+    #   published = new_weight * new + (1 - new_weight) * previous published.
+    # An out-of-range or silent reading, or a gap over ema_reset_s, restarts it.
+    # The unfiltered readings are on <topic><raw_suffix> ('' = off).
+    ultrasonic_ema_new_weight: 0.9
+    ultrasonic_ema_reset_s: 0.5
+    ultrasonic_raw_suffix: /raw
+
+    # Obstacle points for Nav2's ultrasonic_layer (nav2_params.yaml) on
+    # <topic><cloud_suffix> ('' = off): an arc of cloud_points across cloud_fov_rad at the
+    # filtered range, after cloud_min_ok OK readings in a row; empty otherwise, and after
+    # silent_s with no readings at all.
+    ultrasonic_cloud_suffix: /points
+    ultrasonic_cloud_fov_rad: 0.35
+    ultrasonic_cloud_points: 5
+    ultrasonic_cloud_min_ok: 2
+    ultrasonic_silent_s: 0.6
 
     # Empty: ~/circe_logs/teensy_rx_<timestamp>.txt
     log_file: ''

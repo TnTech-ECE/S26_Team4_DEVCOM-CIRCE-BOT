@@ -19,6 +19,7 @@ install(
 install(
   PROGRAMS
     scripts/health_monitor.py
+    scripts/cpu_profile.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

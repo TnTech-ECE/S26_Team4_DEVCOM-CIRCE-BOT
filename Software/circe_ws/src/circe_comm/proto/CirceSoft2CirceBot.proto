@@ -1,0 +1,73 @@
+// Downlink: CirceSoft (ground station) -> CirceBot.
+// Single source of truth for both sides; regenerate the *_pb2.py files after any change.
+syntax = "proto3";
+
+package circe.protocol;
+
+// All messages sent from CirceSoft to CirceBot.
+// A message with no command set is a heartbeat: it only carries sequence_number and
+// timestamp, and keeps the downlink at the command rate (spec: >= 10 Hz).
+message CirceSoft2CirceBot {
+  uint64 sequence_number = 1;
+  int64 timestamp_unix_ms = 2;
+  // acknowledgment of telemetry
+  bool is_telemetry_ack= 3;
+  uint64 ack_telemetry_sequence = 4;
+
+  oneof command {
+    Waypoint next_position = 10;
+    PlannedPath planned_path = 11;
+    GPSPosition gps_position = 12;
+    // DEPRECATED, ignored by the robot: CirceBot turns cable laying on and off itself
+    // (see CirceBot2CirceSoft.cable_dispense_status for what it is doing).
+    CableDispenseCommand cable_dispense = 13;
+    StopCommand stop = 14;
+    StartCommand start = 15;
+  }
+}
+
+// Waypoints (next_position / planned_path) are LOADED, not driven.
+// The rover holds them (NAVIGATION_READY) and moves only when it receives this.
+message StartCommand {
+  // The path to start. 0 = whatever is loaded. A non-zero id that does not match the
+  // loaded path is refused, so a stale start can never drive the wrong route.
+  uint64 path_id = 1;
+}
+
+// Navigation waypoint in the robot's map frame: metres from where the rover started,
+// +x = the direction it faced at start-up, +y = to its left. z_m is ignored (2D navigation).
+message Waypoint {
+  uint64 waypoint_id = 1;
+  double x_m = 2;
+  double y_m = 3;
+  double z_m = 4;
+}
+
+// Ordered path to the destination. Loaded now, driven after StartCommand.
+message PlannedPath {
+  uint64 path_id = 1;
+  repeated Waypoint waypoints = 2;
+  uint64 destination_waypoint_id = 3;
+}
+
+// GPS location, using WGS84 latitude/longitude.
+message GPSPosition {
+  double latitude_deg = 1;
+  double longitude_deg = 2;
+  double altitude_m = 3;
+  bool valid = 4;
+}
+
+message CableDispenseCommand {
+  CableDispenseAction action = 1;
+}
+
+enum CableDispenseAction {
+  CABLE_NOT_DISPENSE = 0;
+  CABLE_DISPENSE = 1;
+  CABLE_DISPENSE_UNKNOWN = 2;
+}
+
+message StopCommand {
+  string reason = 1;
+}

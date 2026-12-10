@@ -20,4 +20,10 @@ install(
   DESTINATION share/${PROJECT_NAME}
 )
 
+# Arrow-key teleop: ros2 run circe_control key_teleop.py
+install(
+  PROGRAMS scripts/key_teleop.py
+  DESTINATION lib/${PROJECT_NAME}
+)
+
 ament_package()

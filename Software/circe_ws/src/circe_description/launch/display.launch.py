@@ -26,6 +26,9 @@ def generate_launch_description():
         name='rvizconfig',
         default_value=str(pkg / 'rviz' / 'circe_urdf.rviz'),
         description='Absolute path to the RViz config')
+    use_rviz_arg = DeclareLaunchArgument(
+        name='use_rviz', default_value='true',
+        description='Start RViz here. False when viewing from another machine.')
     gui_arg = DeclareLaunchArgument(
         name='gui', default_value='false',
         description='Use joint_state_publisher_gui (joint sliders) instead of the '
@@ -37,6 +40,7 @@ def generate_launch_description():
     return LaunchDescription([
         model_arg,
         rviz_arg,
+        use_rviz_arg,
         gui_arg,
         Node(
             package='robot_state_publisher',
@@ -59,5 +63,6 @@ def generate_launch_description():
             name='rviz2',
             output='screen',
             arguments=['-d', LaunchConfiguration('rvizconfig')],
+            condition=IfCondition(LaunchConfiguration('use_rviz')),
         ),
     ])

@@ -12,11 +12,22 @@
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
+  <!-- imu_fusion (C++). -->
+  <depend>rclcpp</depend>
+  <depend>sensor_msgs</depend>
+  <depend>nav_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>tf2</depend>
+  <depend>tf2_ros</depend>
+  <!-- TerrainMap (/terrain/heights): terrain_node publishes it, scan_pitch_filter reads it. -->
+  <depend>circe_msgs</depend>
+  <depend>std_srvs</depend>
+
   <exec_depend>rclpy</exec_depend>
-  <exec_depend>sensor_msgs</exec_depend>
-  <exec_depend>nav_msgs</exec_depend>
   <!-- Python tf2_ros module. -->
   <exec_depend>tf2_ros_py</exec_depend>
+  <!-- scan_pitch_filter subscribes to /tf_static directly. -->
+  <exec_depend>tf2_msgs</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
   <exec_depend>python3-scipy</exec_depend>
 

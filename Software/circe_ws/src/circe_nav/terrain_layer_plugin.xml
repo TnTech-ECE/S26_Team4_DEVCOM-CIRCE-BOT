@@ -1,0 +1,8 @@
+<library path="circe_terrain_layer">
+  <class type="circe_nav::TerrainLayer" base_class_type="nav2_costmap_2d::Layer">
+    <description>
+      circe_perception's /terrain/grid as costmap cost: max-combined with the other layers,
+      unknown cells left alone, graded cost kept, any grid frame (odom or map).
+    </description>
+  </class>
+</library>

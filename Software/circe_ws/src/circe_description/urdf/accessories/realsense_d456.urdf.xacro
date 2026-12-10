@@ -8,10 +8,16 @@
     -->
     <xacro:include filename="$(find realsense2_description)/urdf/_d455.urdf.xacro" />
 
+    <!-- Mounted UPSIDE DOWN (2026-11-14: USB port pointing up), same place on the deck.
+         The origin below is the camera_bottom_screw_frame, which is now the camera's TOP
+         face: raised by the body height and rolled 180 deg about the forward axis, so the
+         body still sits on the deck. The driver's depth/IMU frames hang off camera_link, so
+         imu_fusion and terrain_node pick the flip up from TF. Images in RViz appear upside
+         down; that is expected. Upright again: camera_mount_z 0.0, camera_mount_roll 0.0. -->
     <xacro:property name="camera_mount_x" value="0.0" />
     <xacro:property name="camera_mount_y" value="0.0" />
-    <xacro:property name="camera_mount_z" value="0.0" />
-    <xacro:property name="camera_mount_roll" value="0.0" />
+    <xacro:property name="camera_mount_z" value="${camera_body_height}" />
+    <xacro:property name="camera_mount_roll" value="${pi}" />
     <!-- Positive pitch tilts down. -->
     <xacro:property name="camera_mount_pitch" value="0.0" />
     <xacro:property name="camera_mount_yaw" value="0.0" />

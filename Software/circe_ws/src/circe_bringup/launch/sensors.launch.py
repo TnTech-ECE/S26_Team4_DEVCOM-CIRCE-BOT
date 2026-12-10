@@ -3,9 +3,9 @@
 
     ros2 launch circe_bringup sensors.launch.py use_camera:=false   # lidar alone
 
-Lidar:  /scan_raw (driver) -> scan_sector_filter -> /scan (rear masked, lidar_link)
+Lidar:  /scan_raw (driver) -> scan_sector_filter -> /scan (front 120 deg, lidar_link)
 Camera: /camera/camera/depth/image_rect_raw, /camera/camera/imu (raw, no orientation)
-IMU:    /imu/data (imu_fusion.py from the D456 IMU, or BNO055)
+IMU:    /imu/data (imu_fusion from the D456 IMU, or BNO055)
 
 Sensors start one at a time, each gated by wait_for.py, so the log names the broken
 stage and the USB devices don't enumerate at once.
@@ -81,6 +81,8 @@ def _launch_setup(context):
     use_lidar = resolved(LaunchConfiguration('use_lidar'))
     use_camera = resolved(LaunchConfiguration('use_camera'))
     strict_order = resolved(LaunchConfiguration('strict_order'))
+    imu_fusion_exe = {'cpp': 'imu_fusion', 'python': 'imu_fusion.py'}[
+        resolved(LaunchConfiguration('imu_fusion_impl'))]
 
     d456_imu = resolved(AndSubstitution(imu_on, EqualsSubstitution(source, 'd456')))
     bno055_imu = resolved(AndSubstitution(imu_on, EqualsSubstitution(source, 'bno055')))
@@ -109,8 +111,8 @@ def _launch_setup(context):
         'sllidar_node\'s own default is 1000000 and silently reads nothing.'),
         checks=[['--topic', use_lidar, '/scan_raw']], required=strict_order)
 
-    # Masks the rear of the sweep (spool and tether) before /scan, so every consumer
-    # gets the masked scan. Both remaps are needed to avoid colliding with /scan_filtered.
+    # Crops the sweep to the front 120 deg before /scan, so every consumer
+    # gets the cropped scan. Both remaps are needed to avoid colliding with /scan_filtered.
     sector_filter = Node(
         package='laser_filters',
         executable='scan_to_scan_filter_chain',
@@ -153,14 +155,15 @@ def _launch_setup(context):
             ['--topic', camera_imu, '/camera/camera/imu'],
         ], required=strict_order)
 
-    # The D456 IMU is raw (no orientation, optical frame); imu_fusion.py rotates it
+    # The D456 IMU is raw (no orientation, optical frame); imu_fusion rotates it
     # into base_link and adds roll/pitch for /imu/data.
     imu_fusion = Node(
         package='circe_perception',
-        executable='imu_fusion.py',
+        executable=imu_fusion_exe,
         name='imu_fusion',
         parameters=[str(d456_imu_config)],
-        remappings=[('imu_in', '/camera/camera/imu'), ('imu_out', '/imu/data')],
+        remappings=[('imu_in', '/camera/camera/imu'), ('imu_out', '/imu/data'),
+                    ('attitude_out', '/imu/attitude')],
         output='screen',
         condition=use_d456_imu,
         respawn=True,
@@ -193,7 +196,7 @@ def generate_launch_description():
             'use_lidar', default_value='true',
             description='Start the RPLidar A1 (needs /dev/rplidar)'),
         DeclareLaunchArgument(
-            'use_camera', default_value='false',
+            'use_camera', default_value='true',
             description='Start the RealSense D456 (needs a USB 3 port)'),
         DeclareLaunchArgument(
             'use_imu', default_value='true',
@@ -204,9 +207,14 @@ def generate_launch_description():
             'imu_source', default_value='d456',
             choices=['d456', 'bno055'],
             description='Which device publishes /imu/data. d456 = the camera\'s own '
-                        'IMU, fused into an attitude by circe_perception/imu_fusion.py '
+                        'IMU, fused into an attitude by circe_perception/imu_fusion '
                         '(requires use_camera:=true). bno055 = the external part, which '
                         'is not fitted and whose driver is not installed.'),
+        DeclareLaunchArgument(
+            'imu_fusion_impl', default_value='cpp', choices=['cpp', 'python'],
+            description='imu_fusion build to run. python is the original '
+                        'imu_fusion.py, kept as a fallback: same topics and parameters, '
+                        'but ~28% of a Pi core at 200 Hz.'),
         DeclareLaunchArgument(
             'strict_order', default_value='true',
             description='Stop at the first sensor that fails to come up, instead of '

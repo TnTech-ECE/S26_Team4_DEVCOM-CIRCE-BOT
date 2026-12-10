@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- Pi side of RViz / rqt over the SAME Wi-Fi as the laptops (EagleNet). Use it only for
+     that launch (WIFI_RVIZ_SETUP.txt step 2c):
+       CYCLONEDDS_URI=file://$HOME/circe_ws/pi/cyclonedds_wifi.xml ros2 launch ...
+     Laptops: CIRCE_WIFI=1 ~/circe_ws/laptop/view_robot.sh   (laptop/cyclonedds_wifi.xml)
+     - lo carries the Pi's own traffic, so the robot keeps running if Wi-Fi drops.
+     - wlan0 unicast only: campus Wi-Fi doesn't pass multicast, so each Wi-Fi laptop finds
+       the Pi by listing its wlan0 address as a peer (on the Pi:  ip -br addr show wlan0).
+       Every Wi-Fi viewer gets its own copy of the data (~5-12 Mb/s per full RViz).
+     - NO eth0, although rover.xml has it. eth0 keeps 192.168.50.2 with no cable in, so
+       with eth0 listed every node also advertises 192.168.50.2. A Wi-Fi laptop (Cyclone
+       0.10.5) then aims its discovery heartbeats at 192.168.50.2, they never arrive, and
+       RViz / rqt / ros2 topic list show nothing. Tested 2026-12-03 from a Wi-Fi laptop:
+       with eth0, 0 nodes (trace: 1836 sends to 192.168.50.2, 42 to 10.104.132.133;
+       RedundantNetworking on the laptop did not help); without eth0, topics at once.
+       Cost: during this launch RViz on the cable laptop shows nothing. CirceSoft is a
+       websocket, not ROS, so the dashboard on the cable laptop still works.
+     - No tailscale0: with wlan0 + tailscale0 Cyclone answered from the wrong source
+       address (see pi/cyclonedds_tailscale.xml).
+     - ParticipantIndex auto gives each process a well-known port the laptop can probe;
+       the max must stay above the number of ROS processes in the full bringup.
+     First used on 2026-11-26 as ~/cyclonedds_wifi.xml (ROS load test). -->
+<CycloneDDS xmlns="https://cdds.io/config">
+  <Domain Id="any">
+    <General>
+      <Interfaces>
+        <NetworkInterface name="lo" multicast="true"/>
+        <NetworkInterface name="wlan0" multicast="false"/>
+      </Interfaces>
+    </General>
+    <Discovery>
+      <ParticipantIndex>auto</ParticipantIndex>
+      <MaxAutoParticipantIndex>120</MaxAutoParticipantIndex>
+    </Discovery>
+    <!-- Same as dds_buffers.sh adds to rover.xml; needs its sysctl. -->
+    <Internal>
+      <SocketReceiveBufferSize min="10MB"/>
+    </Internal>
+  </Domain>
+</CycloneDDS>

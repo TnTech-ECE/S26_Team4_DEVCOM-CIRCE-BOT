@@ -1,0 +1,114 @@
+CIRCE: SSH from a laptop to the rover's Pi (cable or Wi-Fi)
+==========================================================
+After this, from any terminal on the laptop:
+
+     ssh circe          direct Ethernet cable to the Pi   (field: no Wi-Fi needed)
+     ssh circe-wifi     laptop and Pi on the same Wi-Fi (EagleNet)
+
+The Pi: hostname circe-desktop, user devcom, password from the team (not written here).
+Its address on the cable is always 192.168.50.2. On Wi-Fi it is 10.104.132.133 now, but the
+Wi-Fi hands it out and it can change (see "Wi-Fi address changed" below).
+
+The aliases live in laptop/ssh_config. Works on Linux, macOS and Windows 10/11.
+
+
+STEP 1: connect to the Pi once by address
+-----------------------------------------
+Cable: plug the laptop's Ethernet into the Pi. Within ~10 s the laptop gets 192.168.50.1
+from the Pi by itself (laptop Ethernet must be set to automatic/DHCP, the default).
+     Linux/macOS:   ip -br addr        (macOS: ifconfig)   -> 192.168.50.1
+     Windows:       ipconfig                               -> IPv4 Address 192.168.50.1
+
+     ssh devcom@192.168.50.2           (or, on Wi-Fi:  ssh devcom@10.104.132.133)
+
+The first time, ssh shows the Pi's key fingerprint. It must be:
+     ED25519 key fingerprint is SHA256:q1ChuMgx0e2qPOUOyACN8qFpleZphDyEmCakUh2+WOM
+Type yes, enter the password, then type exit.
+
+Windows: if "ssh is not recognized", install it: Settings > System > Optional features >
+Add a feature > OpenSSH Client, then open a new PowerShell.
+
+
+STEP 2: install the aliases
+---------------------------
+Linux / macOS (needs the workspace copy from LAPTOP_SETUP.txt step 2, or just the file):
+
+     ~/circe_ws/laptop/install_ssh_config.sh
+
+  Without the workspace yet:
+     scp devcom@192.168.50.2:circe_ws/laptop/ssh_config /tmp/circe_ssh_config
+     mkdir -p ~/.ssh && chmod 700 ~/.ssh
+     cat /tmp/circe_ssh_config >> ~/.ssh/config && chmod 600 ~/.ssh/config
+
+Windows (PowerShell, not as Administrator):
+
+     mkdir $HOME\.ssh -Force
+     scp devcom@192.168.50.2:circe_ws/laptop/ssh_config $HOME\.ssh\circe_ssh_config
+     Get-Content $HOME\.ssh\circe_ssh_config | Add-Content -Encoding ascii $HOME\.ssh\config
+     Remove-Item $HOME\.ssh\circe_ssh_config
+
+Running the Linux script again is safe (it replaces its own block). On Windows, open
+$HOME\.ssh\config in Notepad and delete the old CIRCE block before adding a new one.
+
+
+STEP 3: test
+------------
+     ssh circe            (cable)
+     ssh circe-wifi       (Wi-Fi)
+
+The first time with each alias, ssh asks about the key of "circe-desktop" once; it is the
+same fingerprint as in step 1. Type yes. After that both aliases share it.
+
+Copy files the same way:
+     scp circe:circe_ws_laptop.tar.gz .            Pi -> laptop
+     scp myfile.txt circe:~/                        laptop -> Pi
+
+
+Optional: log in without a password
+-----------------------------------
+     Linux/macOS:   ssh-keygen -t ed25519          (Enter for every question)
+                    ssh-copy-id circe
+     Windows:       ssh-keygen -t ed25519
+                    type $HOME\.ssh\id_ed25519.pub | ssh circe "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys"
+Password login stays on, so this never locks anyone out.
+
+
+TROUBLESHOOTING
+---------------
+"Connection timed out" / "No route to host"
+   Cable:  the laptop has no 192.168.50.1 (step 1 check). Unplug, wait 5 s, replug, wait
+           10 s. Still none: the laptop's Ethernet is set to a fixed address; set it to
+           automatic (DHCP):
+             Windows:  Settings > Network & internet > Ethernet > IP assignment > Automatic
+             Ubuntu:   Settings > Network > Wired > gear > IPv4 > Automatic (DHCP)
+           Is the Pi on? Its Ethernet port LEDs should be lit.
+   Wi-Fi:  the laptop must be on the same Wi-Fi as the Pi (EagleNet), not a hotspot or
+           another network. The Pi's Wi-Fi address may have changed (next item).
+
+Wi-Fi address changed
+   Find it over the cable:      ssh circe ip -br addr show wlan0
+   or with a screen on the Pi:  ip -br addr show wlan0
+   Then:  Linux/macOS:  ~/circe_ws/laptop/install_ssh_config.sh <new-address>
+          Windows:      edit the "HostName" line under "Host circe-wifi" in $HOME\.ssh\config
+   (circe-desktop.local does NOT work on EagleNet.)
+
+"WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED"
+   Only expected if the Pi's SD/NVMe was re-imaged. Check the fingerprint with the team,
+   then remove the old entry and connect again:
+     ssh-keygen -R circe-desktop
+     ssh-keygen -R 192.168.50.2
+
+"Permission denied, please try again"
+   Wrong password, or the wrong user: it is devcom (the aliases set it).
+
+ssh circe goes to the wrong address
+   ~/.ssh/config has an older "Host circe" entry above the CIRCE block; ssh uses the
+   first match. Delete the old entry. (install_ssh_config.sh warns about this.)
+
+"Bad owner or permissions on .ssh/config" (Linux/macOS)
+     chmod 700 ~/.ssh && chmod 600 ~/.ssh/config
+
+Session freezes when the cable is pulled
+   Normal: it gives up after ~30 s (ServerAliveInterval). Reconnect with ssh circe.
+   Anything started in that session is stopped with it, so start the robot inside tmux
+   or detached (CIRCESOFT_LAPTOP_SETUP.txt, step B3).

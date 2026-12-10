@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- Laptop side of pi/cyclonedds_wifi.xml: RViz over the SAME Wi-Fi as the Pi, without
+     Tailscale. Used by env.sh when CIRCE_WIFI=1:
+       CIRCE_WIFI=1 ~/circe_ws/laptop/view_robot.sh
+       CIRCE_WIFI=1 CIRCE_PI_IP=10.104.x.y ~/circe_ws/laptop/view_robot.sh   (Pi moved)
+     The Pi must be launched with pi/cyclonedds_wifi.xml (its normal rover.xml is cable only,
+     and the Wi-Fi file must not list eth0: see the comment in it).
+     Cyclone fills in the two ${...} values from the environment; env.sh sets them:
+     - CIRCE_PI_IP: the Pi's wlan0 address (DHCP, can change; on the Pi: ip -br addr show wlan0).
+     - CIRCE_WIFI_ADDR: this laptop's own address on the route to the Pi, so ROS stays off
+       the cable and Tailscale. Found by address because Wi-Fi port names differ per laptop.
+     - Unicast only: campus Wi-Fi doesn't pass multicast.
+     - SPDPInterval 5 s: after the Pi's launch restarts, RViz finds it again within ~5 s
+       instead of up to 30 s (same as cyclonedds_cable.xml). -->
+<CycloneDDS xmlns="https://cdds.io/config">
+  <Domain Id="any">
+    <General>
+      <Interfaces>
+        <NetworkInterface address="${CIRCE_WIFI_ADDR}" multicast="false"/>
+      </Interfaces>
+    </General>
+    <Discovery>
+      <Peers>
+        <Peer Address="${CIRCE_PI_IP}"/>
+      </Peers>
+      <ParticipantIndex>auto</ParticipantIndex>
+      <MaxAutoParticipantIndex>120</MaxAutoParticipantIndex>
+      <SPDPInterval>5s</SPDPInterval>
+    </Discovery>
+  </Domain>
+</CycloneDDS>

@@ -16,7 +16,7 @@ if(BUILD_TESTING)
 endif()
 
 install(
-  DIRECTORY launch config udev
+  DIRECTORY launch config maps rviz udev
   DESTINATION share/${PROJECT_NAME}
 )
 
@@ -25,6 +25,13 @@ install(
   PROGRAMS
     scripts/wait_for.py
     scripts/smoke_test.sh
+    scripts/fake_base.py
+    scripts/fake_world.py
+    scripts/usb_recover.py
+    scripts/circe_usb_reset
+    scripts/circe_usb_watch
+    scripts/install_usb_reset.sh
+    scripts/record_bag.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

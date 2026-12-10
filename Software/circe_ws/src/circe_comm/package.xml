@@ -1,0 +1,45 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>circe_comm</name>
+  <version>0.1.0</version>
+  <description>
+    The robot end of the link to CirceSoft, the ground-station front end. circebot_comm.py
+    owns the WebSocket; circebot_values_ros.py turns ROS data (position, speed, battery,
+    cable left, error codes, diagnostics, Nav2 progress) into protobuf telemetry and the
+    waypoints it receives into Nav2 goals. proto/ is the single source of the message
+    definitions for both sides.
+  </description>
+  <maintainer email="sz1305568@gmail.com">sharif</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake_python</buildtool_depend>
+  <!-- protoc, to generate the *_pb2.py files at build time. -->
+  <buildtool_depend>protobuf-dev</buildtool_depend>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
+  <exec_depend>action_msgs</exec_depend>
+  <exec_depend>nav2_msgs</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>diagnostic_msgs</exec_depend>
+  <exec_depend>circe_error_codes</exec_depend>
+  <exec_depend>python3-protobuf</exec_depend>
+  <exec_depend>python3-websockets</exec_depend>
+
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+
+  <test_depend>ament_lint_auto</test_depend>
+  <test_depend>ament_lint_common</test_depend>
+  <test_depend>ament_cmake_pytest</test_depend>
+  <test_depend>ament_cmake_flake8</test_depend>
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

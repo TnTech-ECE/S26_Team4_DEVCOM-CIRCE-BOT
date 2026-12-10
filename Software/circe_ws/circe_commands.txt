@@ -1,6 +1,7 @@
 CIRCE — TERMINAL COMMAND CHEAT SHEET
 ====================================
-Pi hostname: circe-desktop   (LAN 10.104.132.133, Tailscale 100.71.190.66)
+Pi hostname: circe-desktop   (laptop cable 192.168.50.2, Tailscale 100.71.190.66,
+                              campus Wi-Fi 10.104.132.133)
 ROS 2 Jazzy, ROS_DOMAIN_ID=42, RMW = rmw_cyclonedds_cpp
 
 Every new terminal on the Pi already gets this from ~/.bashrc:
@@ -10,8 +11,11 @@ Every new terminal on the Pi already gets this from ~/.bashrc:
     export ROS_DOMAIN_ID=42
     source ~/circe_ws/install/setup.bash
 
-If you run the viewers on the LAPTOP, its terminal needs the same
-ROS_DOMAIN_ID (42) and RMW_IMPLEMENTATION, or it won't see the Pi.
+rover.xml puts ROS on loopback + the laptop cable (eth0) only, so the robot runs the same
+with or without Wi-Fi. The Pi itself still uses Wi-Fi for SSH, Tailscale and internet.
+
+Viewers on the LAPTOP: use laptop/view_robot.sh (section 2). It sets ROS_DOMAIN_ID 42,
+Cyclone and the right network for you. Full laptop setup: CIRCESOFT_LAPTOP_SETUP.txt.
 
 
 ------------------------------------------------------------------
@@ -33,12 +37,19 @@ systemctl status roverrobotics rover-realsense realsense-watchdog.timer
 ros2 launch circe_bringup circe_bringup.launch.py
 
 # Common variants
+ros2 launch circe_bringup circe_bringup.launch.py use_comm:=true        # + CirceSoft (laptop on the cable)
 ros2 launch circe_bringup circe_bringup.launch.py use_teleop:=true      # + gamepad
 ros2 launch circe_bringup circe_bringup.launch.py use_camera:=true      # + D456 (needs USB 3 cable)
 ros2 launch circe_bringup circe_bringup.launch.py use_nav2:=false       # up to SLAM, drive by hand
 ros2 launch circe_bringup circe_bringup.launch.py use_nav2:=false use_slam:=false
 ros2 launch circe_bringup circe_bringup.launch.py bench_mode:=true      # desk test, NO rover attached
 ros2 launch circe_bringup circe_bringup.launch.py strict_order:=false   # gates warn instead of stopping
+
+# Arrow-key driving from the laptop on the Ethernet cable (hold a key to move, let go to
+# stop, space = stop, +/- = speed, q = quit). Starts the base on the Pi if it isn't up:
+#   ssh -t circe circe_ws/pi/drive.sh        (or ~/circe_ws/laptop/drive.sh)
+# Already logged in to the Pi with the bringup running:
+ros2 run circe_control key_teleop.py
 
 # Show every launch argument and its default
 ros2 launch circe_bringup circe_bringup.launch.py --show-args
@@ -50,15 +61,20 @@ ros2 launch circe_bringup circe_bringup.launch.py --show-args
 2. RVIZ2 FOR NAV2   (run on the laptop; the Pi can't render it well)
 ------------------------------------------------------------------
 
-# If the CIRCE workspace is built and sourced on the laptop:
-rviz2 -d $(ros2 pkg prefix circe_nav)/share/circe_nav/rviz/nav2_view.rviz
+# Laptop set up once with laptop/setup.sh (CIRCESOFT_LAPTOP_SETUP.txt step 8).
+# On the Ethernet cable (field, no Wi-Fi needed; the laptop must have 192.168.50.1 first):
+CIRCE_CABLE=1 ~/circe_ws/laptop/view_robot.sh
+# From another network, over Tailscale (Pi launched with pi/cyclonedds_tailscale.xml):
+CIRCE_TAILSCALE=1 ~/circe_ws/laptop/view_robot.sh
+# Camera viewer (Pi: ros2 launch circe_bringup camera_view.launch.py use_rviz:=false):
+CIRCE_CABLE=1 ~/circe_ws/laptop/view_camera.sh
 
-# If it isn't, copy the config over from the Pi once, then open it:
-scp devcom@10.104.132.133:~/circe_ws/src/circe_nav/rviz/nav2_view.rviz ~/nav2_view.rviz
-rviz2 -d ~/nav2_view.rviz
+# Mapping-only view (SLAM without Nav2), or any other .rviz file:
+CIRCE_CABLE=1 source ~/circe_ws/laptop/env.sh
+rviz2 -d ~/circe_ws/src/circe_nav/rviz/slam.rviz
 
-# Mapping-only view (SLAM without Nav2):
-rviz2 -d $(ros2 pkg prefix circe_nav)/share/circe_nav/rviz/slam.rviz
+# Newer layout from the Pi than the laptop's copy:
+scp devcom@192.168.50.2:~/circe_ws/src/circe_nav/rviz/nav2_view.rviz ~/nav2_view.rviz
 
 # Use "2D Pose Estimate" / "Nav2 Goal" on the RViz toolbar to send goals.
 
@@ -106,8 +122,10 @@ ros2 run tf2_ros tf2_echo map odom
 ------------------------------------------------------------------
 TROUBLESHOOTING
 ------------------------------------------------------------------
-- Laptop sees no topics: check `echo $ROS_DOMAIN_ID` is 42 on both machines,
-  that both use the same RMW, then run `ros2 daemon stop` and try again.
+- Laptop sees no topics: start it with CIRCE_CABLE=1 (or CIRCE_TAILSCALE=1) as in
+  section 2. On the Pi, `ip -br addr show eth0` must show 192.168.50.2. Check that no
+  laptop firewall (ufw) blocks UDP from 192.168.50.2, then `ros2 daemon stop` and retry.
+  RViz over plain Wi-Fi does not work: ROS on the Pi is on the cable only.
 - Bringup stops at a gate: it prints which signal is missing (TF edge,
   /scan, /odometry/wheels, ...). Everything below that layer is still running,
   so inspect it with the commands in sections 4 and 5.

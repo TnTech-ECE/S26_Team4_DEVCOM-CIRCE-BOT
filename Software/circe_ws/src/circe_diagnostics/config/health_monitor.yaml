@@ -1,70 +1,202 @@
 # CIRCE health checks (health_monitor.py). One file for sim and hardware, so each floor
 # must clear both. Rates are starting values; tune with `ros2 topic hz`.
 # `enabled` is set per check by diagnostics.launch.py. Labels must not contain '/'.
+# code_prefix picks PREFIX_RATE_LOW / _NO_DATA (and _STABLE if it exists) from
+# circe_error_codes.
 
 /**:
   ros__parameters:
     diagnostic_updater.period: 1.0
 
-    # Rates averaged over this many update periods.
+    # One file of error codes per run, named for its start time. Empty turns it off.
+    error_log_dir: ~/circe_ws/src/circe_error_codes/error_code_logs
+
+    # Rates averaged over this many update periods (a check can set its own window_size).
     window_size: 5
 
+    # Checks with sample_s > 0 subscribe for sample_s seconds every sample_period instead
+    # of counting nonstop: each Python callback costs ~0.6 ms on the Pi, so 300 Hz of IMU
+    # plus decoding all of /tf took ~40% of a core. Use it on topics above ~30 Hz.
+    sample_period: 5.0
+
+    # ---- USB devices (hardware only): set device (a /dev path) or usb_vendor ----
+    connection_checks: [lidar_usb, camera_usb, motor_usb]
+
+    lidar_usb:
+      label: Lidar connection
+      device: /dev/rplidar
+      connected_code: LIDAR_CONNECTED
+      disconnected_code: LIDAR_DISCONNECTED
+    camera_usb:
+      label: Camera connection
+      usb_vendor: "8086"
+      connected_code: CAMERA_CONNECTED
+      disconnected_code: CAMERA_DISCONNECTED
+    motor_usb:
+      label: Motor USB
+      device: /dev/rover-control
+      connected_code: MOTOR_USB_GOOD
+      disconnected_code: MOTOR_DISCONNECTED
+
     rate_checks: [lidar_raw, lidar_masked, lidar_filtered, camera_depth, imu_raw, imu_fused,
-                  odom_wheels]
+                  imu_attitude, odom_wheels, ekf, map, nav2_controller, nav2_planner,
+                  nav2_local_costmap, nav2_global_costmap]
 
     # ---- Lidar: one check per pipeline stage (A1 ~5.5 Hz) ----
     lidar_raw:
       label: Lidar raw scan
       topic: /scan_raw
       type: sensor_msgs/msg/LaserScan
+      code_prefix: LIDAR_RAW
       min_hz: 4.0
-      max_hz: 15.0
     lidar_masked:
       label: Lidar masked scan
       topic: /scan
       type: sensor_msgs/msg/LaserScan
+      code_prefix: LIDAR_MASKED
       min_hz: 4.0
-      max_hz: 15.0
     lidar_filtered:
       label: Lidar filtered scan
       topic: /scan_filtered
       type: sensor_msgs/msg/LaserScan
+      code_prefix: LIDAR_FILTERED
       min_hz: 4.0
-      max_hz: 15.0
 
-    # ---- Camera (camera_info has the depth rate; hw 15 Hz, sim 10 Hz) ----
+    # ---- Camera (camera_info has the depth rate; hw 5 Hz, sim 10 Hz) ----
     camera_depth:
       label: Camera depth
       topic: /camera/camera/depth/camera_info
       type: sensor_msgs/msg/CameraInfo
-      min_hz: 8.0
-      max_hz: 20.0
+      code_prefix: CAMERA
+      min_hz: 3.0
 
     # ---- IMU: raw (hardware only) and fused ----
     imu_raw:
       label: IMU raw
       topic: /camera/camera/imu
       type: sensor_msgs/msg/Imu
+      code_prefix: IMU_RAW
       min_hz: 150.0
+      sample_s: 1.0
     # imu_fusion is capped at 100 Hz; 60 is the EKF's floor.
     imu_fused:
       label: IMU fused
       topic: /imu/data
       type: sensor_msgs/msg/Imu
+      code_prefix: IMU_FUSED
       min_hz: 60.0
+      sample_s: 1.0
+    # imu_fusion's 10 Hz copy for terrain_node and scan_pitch_filter (hardware only).
+    imu_attitude:
+      label: IMU attitude
+      topic: /imu/attitude
+      type: sensor_msgs/msg/Imu
+      code_prefix: IMU_ATTITUDE
+      min_hz: 5.0
 
-    # ---- Odometry (hw 15 Hz, sim 50 Hz; off in bench_mode) ----
+    # ---- Motor controller (hw 15 Hz, sim 50 Hz; off in bench_mode) ----
     odom_wheels:
-      label: Odometry wheels
+      label: Motor rate
       topic: /odometry/wheels
       type: nav_msgs/msg/Odometry
+      code_prefix: MOTOR
       min_hz: 10.0
 
-    # ---- SLAM: map -> odom (~50 Hz) ----
+    # ---- EKF output (30 Hz; off in bench_mode) ----
+    ekf:
+      label: EKF odometry
+      topic: /odometry/filtered
+      type: nav_msgs/msg/Odometry
+      code_prefix: ODOM
+      min_hz: 20.0
+      sample_s: 1.0
+
+    # ---- SLAM map (every 5 s, map_update_interval), so a long window ----
+    map:
+      label: SLAM map
+      topic: /map
+      type: nav_msgs/msg/OccupancyGrid
+      code_prefix: MAP
+      min_hz: 0.1
+      window_size: 30
+
+    # ---- Nav2 rates: measured only while a goal is running ----
+    # controller_frequency 15 Hz.
+    nav2_controller:
+      label: Navigation controller
+      topic: /cmd_vel_nav
+      type: geometry_msgs/msg/Twist
+      code_prefix: NAV2_CONTROLLER
+      min_hz: 10.0
+      sample_s: 2.0
+      while_goal: true
+    # The default behavior tree replans at 1 Hz.
+    nav2_planner:
+      label: Navigation planner
+      topic: /plan
+      type: nav_msgs/msg/Path
+      code_prefix: NAV2_PLANNER
+      min_hz: 0.5
+      sample_s: 3.0
+      while_goal: true
+    # publish_frequency 5 Hz, but it measures 2.5 Hz (update_frequency is also 5).
+    nav2_local_costmap:
+      label: Navigation local costmap
+      topic: /local_costmap/costmap
+      type: nav_msgs/msg/OccupancyGrid
+      code_prefix: NAV2_LOCAL_COSTMAP
+      min_hz: 2.0
+      sample_s: 2.0
+      while_goal: true
+    # publish_frequency 1 Hz, but it measures 0.5 Hz (update_frequency is also 1).
+    nav2_global_costmap:
+      label: Navigation global costmap
+      topic: /global_costmap/costmap
+      type: nav_msgs/msg/OccupancyGrid
+      code_prefix: NAV2_GLOBAL_COSTMAP
+      min_hz: 0.3
+      sample_s: 3.0
+      while_goal: true
+
+    # ---- Nav2 health: must match LIFECYCLE_NODES in navigation.launch.py ----
+    nav2:
+      manager: lifecycle_manager_navigation
+      servers: [controller_server, smoother_server, planner_server, behavior_server,
+                velocity_smoother, collision_monitor, bt_navigator]
+      goal_action: /navigate_to_pose
+
+    # ---- TF ----
+    # SLAM: map -> odom (~50 Hz). Sampled: counting it means decoding every message on /tf.
     slam:
       parent_frame: map
       child_frame: odom
       min_hz: 20.0
+      sample_s: 1.0
+    # EKF: odom -> base_link. Only checks that it exists (off in bench_mode).
+    odom_tf:
+      parent_frame: odom
+      child_frame: base_link
+      min_hz: 0.0
+      sample_s: 1.0
+    tf_sensors:
+      base_frame: base_link
+      frames: [lidar_link, imu_link, camera_link]
+
+    # ---- Teensy (teensy_bridge.py; on with use_teensy:=true) ----
+    teensy:
+      cable_low_m: 5.0
+      battery_low_percent: 20.0
+      gps_min_satellites: 4
+      battery_topics: ['/battery/bms_0', '/battery/bms_1']
+      # Item names under Battery, one per topic. bms_0 = Teensy Serial1 (pins 0/1) = the
+      # electronics pack; bms_1 = Serial2 (pins 7/8) = the motor controller pack.
+      battery_names: ['Electronics', 'Motor controller']
+      # Cells per pack (4S); only these are shown.
+      battery_cells: 4
+      ultrasonic_topics: ['/ultrasonic/sensor_0', '/ultrasonic/sensor_1']
+      # A reading unchanged over this much driving counts as bad.
+      ultrasonic_stuck_after_m: 1.0
+      odom_topic: /odometry/filtered
 
     # ---- Host ----
     host:
@@ -73,9 +205,11 @@
       # One limit per type above.
       temp_warn_c: [70.0, 90.0]
       temp_error_c: [80.0, 100.0]
+      # CPU use averaged over all cores; warns when the mean of the last cpu_window
+      # one-second readings reaches cpu_warn_percent.
       cpu_warn_percent: 90.0
+      cpu_window: 5
       memory_warn_percent: 85.0
       memory_error_percent: 95.0
       disk_path: /
-      disk_warn_percent: 85.0
-      disk_error_percent: 95.0
+      disk_full_percent: 95.0

@@ -3,7 +3,7 @@
     <!--
       Tether spool (motor-driven Cat6 drum) on the rear deck. All six STLs share one
       assembly frame (mm, +X = spool axis, +Y up), so they use the same transform.
-      It blocks the lidar's rear arc (about +/-26 deg); scan_sector_filter.yaml masks +/-30 deg.
+      The lidar keeps only its front +/-60 deg (scan_sector_filter.yaml), so the spool is out of view.
     -->
 
     <xacro:arg name="sim_mode" default="false" />

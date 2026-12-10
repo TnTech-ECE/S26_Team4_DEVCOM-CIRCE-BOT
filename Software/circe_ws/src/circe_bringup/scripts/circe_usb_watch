@@ -1,0 +1,269 @@
+#!/usr/bin/python3 -I
+"""circe_usb_watch: un-stick the motor controller's USB by itself after an e-stop.
+
+    circe-usb-watch.service runs it as root (install: sudo install_usb_reset.sh)
+    circe_usb_watch --dry-run                # log what it would do, change nothing
+    cat /run/circe_usb_watch.status          # what it is doing now
+
+The e-stop cuts the motor controller's power, so its STM32 leaves USB and comes back when
+the e-stop is released. Every time it came back on 2026-11-22 (00:15:16, 00:38:43), the
+kernel gave up configuring it ("Timeout while waiting for configure endpoint command",
+"can't set config #1, error -62"): the device sits on the port with no driver and no
+/dev/rover-control, and the rover driver respawns into nothing until someone runs
+circe_usb_reset by hand. This does that automatically:
+
+  rover appears on USB and is still not bound after --stuck-after s, or the kernel logs
+  error -62 for its port, or a controller dies  ->  circe_usb_reset auto rover
+  (port reset first, a controller reset only if needed and never one the camera is on).
+
+Never acts while the rover is simply absent (e-stop pressed, motor controller off). At
+most --max-resets resets per --window s; after that it stops and logs that the motor
+controller needs a power cycle (e-stop, wait 10 s, release). The budget refills when the
+rover leaves USB for more than 5 s (a real power cycle) or stays bound for --window s.
+Stdlib only, reads sysfs once a second and /dev/kmsg as it arrives.
+"""
+
+import argparse
+import errno
+import os
+import re
+import subprocess
+import sys
+import time
+
+VIDPID = {'rover': ('0483', '5740'), 'lidar': ('10c4', 'ea60'),
+          'teensy': ('16c0', '0483'), 'camera': ('8086', '0b5c')}
+NEEDS_TTY = {'rover': True, 'lidar': True, 'teensy': True, 'camera': False}
+
+
+def log(msg):
+    print(msg, flush=True)        # journald via systemd
+
+
+class Watch:
+
+    def __init__(self, a):
+        self.a = a
+        self.vid, self.pid = VIDPID[a.device]
+        self.port = None              # current USB port name, e.g. 4-2
+        self.present_since = None
+        self.unbound_since = None     # when it was last seen without a driver/tty
+        self.absent_since = time.monotonic()
+        self.bound_logged = False
+        self.bound_since = None
+        self.cooldown_until = 0.0
+        self.resets = []              # monotonic times of resets in the window
+        self.gave_up = False
+        self.kick = None              # reason from the kernel log to act now
+        self.last_action = 'none yet'
+        self.kmsg = self._open_kmsg()
+
+    # ---- inputs ------------------------------------------------------------------
+
+    def _open_kmsg(self):
+        try:
+            fd = os.open(self.a.kmsg, os.O_RDONLY | os.O_NONBLOCK)
+            os.lseek(fd, 0, os.SEEK_END)          # only new messages
+            return fd
+        except OSError as exc:
+            log(f'cannot read {self.a.kmsg} ({exc}); relying on sysfs polling only')
+            return None
+
+    def _read_kmsg(self):
+        while self.kmsg is not None:
+            try:
+                rec = os.read(self.kmsg, 8192).decode('utf-8', 'replace')
+            except OSError as exc:
+                if exc.errno == errno.EAGAIN:
+                    return
+                if exc.errno == errno.EPIPE:      # ring buffer overran us; carry on
+                    continue
+                log(f'{self.a.kmsg} read failed ({exc}); sysfs polling only')
+                self.kmsg = None
+                return
+            if not rec:
+                return
+            for line in rec.splitlines():
+                text = line.split(';', 1)[-1].strip()   # kmsg: "prio,seq,ts,-;message"
+                if re.search(r'HC died|host controller not responding, assume dead', text):
+                    self.kick = f'kernel: {text}'
+                m = re.search(r'usb (\S+): can\'t set config #\d+, error -62', text)
+                if m and (self.port is None or m.group(1) == self.port):
+                    self.kick = f'kernel: {text}'
+
+    def _find(self):
+        root = self.a.sysfs
+        try:
+            names = os.listdir(root)
+        except OSError:
+            return None
+        for n in names:
+            if ':' in n or n.startswith('usb'):
+                continue
+            try:
+                with open(f'{root}/{n}/idVendor') as f:
+                    v = f.read().strip()
+                with open(f'{root}/{n}/idProduct') as f:
+                    p = f.read().strip()
+            except OSError:
+                continue
+            if (v, p) == (self.vid, self.pid):
+                return n
+        return None
+
+    def _bound(self, port):
+        root = f'{self.a.sysfs}/{port}'
+        try:
+            ifaces = [d for d in os.listdir(root) if d.startswith(f'{port}:')]
+        except OSError:
+            return False
+        if not any(os.path.exists(f'{root}/{i}/driver') for i in ifaces):
+            return False
+        if not NEEDS_TTY[self.a.device]:
+            return True
+        for i in ifaces:
+            for dirpath, dirs, _files in os.walk(f'{root}/{i}'):
+                if any(re.match(r'tty[A-Z]', d) for d in dirs):
+                    return True
+                if dirpath.count('/') - root.count('/') > 2:
+                    dirs[:] = []
+        return False
+
+    # ---- the loop ------------------------------------------------------------------
+
+    def step(self):
+        now = time.monotonic()
+        self._read_kmsg()
+        port = self._find()
+
+        if port is None:
+            if self.port is not None:
+                log(f'{self.a.device} left USB ({self.port}): e-stop pressed or motor '
+                    'controller off. Nothing to do until it comes back.')
+            if self.absent_since is None:
+                self.absent_since = now
+            self.port, self.present_since, self.unbound_since = None, None, None
+            self.bound_logged, self.bound_since = False, None
+            # Gone longer than any reset takes (~3 s) = powered off: fresh budget.
+            if now - self.absent_since > 5.0 and (self.resets or self.gave_up):
+                log('absent > 5 s (power cycle): reset budget refilled')
+                self.resets, self.gave_up = [], False
+            if self.kick and re.search(r'HC died|assume dead', self.kick):
+                self._reset(now, self.kick)       # a dead controller takes the rover with it
+            self.kick = None
+            return
+
+        if port != self.port:
+            log(f'{self.a.device} on USB at {port}; waiting for its driver')
+            self.port, self.present_since, self.absent_since = port, now, None
+            self.bound_logged, self.bound_since, self.unbound_since = False, None, None
+
+        if self._bound(port):
+            self.unbound_since = None
+            if not self.bound_logged:
+                log(f'{self.a.device} bound on {port} after {now - self.present_since:.1f} s')
+                self.bound_logged, self.bound_since = True, now
+            if self.resets and now - self.bound_since > self.a.window:
+                self.resets, self.gave_up = [], False
+            self.kick = None
+            return
+
+        self.bound_logged, self.bound_since = False, None
+        # Counted from losing the driver, not from appearing: on 2026-11-22 16:21:15 a
+        # bound rover unplugging (interfaces go first, the device a moment later) read
+        # as "stuck for 23 s" and fired a pointless reset.
+        if self.unbound_since is None:
+            self.unbound_since = now
+        reason = self.kick
+        stuck_for = now - self.unbound_since
+        if reason is None and stuck_for >= self.a.stuck_after:
+            reason = f'on {port} for {stuck_for:.0f} s with no driver/tty'
+        self.kick = None
+        if reason and now >= self.cooldown_until:
+            self._reset(now, reason)
+
+    def _reset(self, now, reason):
+        self.resets = [t for t in self.resets if now - t < self.a.window]
+        if len(self.resets) >= self.a.max_resets:
+            if not self.gave_up:
+                log(f'{self.a.device} still stuck after {len(self.resets)} resets in '
+                    f'{self.a.window:.0f} s; giving up. Power-cycle the motor controller: '
+                    'press the e-stop, wait 10 s, release.')
+                self.gave_up = True
+                self.last_action = 'gave up: power-cycle the motor controller'
+            return
+        self.resets.append(now)
+        cmd = [self.a.reset_cmd] + (['--dry-run'] if self.a.dry_run else []) + \
+              ['auto', self.a.device]
+        log(f'{self.a.device} stuck ({reason}): running {" ".join(cmd)} '
+            f'(reset {len(self.resets)} of {self.a.max_resets} allowed per {self.a.window:.0f} s)')
+        try:
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+            for line in (out.stdout + out.stderr).splitlines():
+                log(f'  {line}')
+            self.last_action = f'reset ({reason}) exit {out.returncode}'
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            log(f'  reset failed to run: {exc}')
+            self.last_action = f'reset failed to run: {exc}'
+        # Re-enumeration starts the clock again; don't fire twice on one event.
+        self.cooldown_until = time.monotonic() + self.a.cooldown
+        self.present_since = time.monotonic()
+        self.unbound_since = None
+        if not self.a.dry_run:
+            self.port = None          # it re-enumerates; log it as a fresh arrival
+
+    def write_status(self):
+        if not self.a.status_file:
+            return
+        if self.port is None:
+            state = 'absent'
+        elif self.bound_logged:
+            state = 'bound'
+        else:
+            state = 'waiting/stuck'
+        text = (f'device={self.a.device}\nstate={state}\nport={self.port or "-"}\n'
+                f'resets_in_window={len(self.resets)}/{self.a.max_resets}\n'
+                f'gave_up={int(self.gave_up)}\nlast_action={self.last_action}\n'
+                f'updated={time.strftime("%Y-%m-%d %H:%M:%S")}\n')
+        try:
+            tmp = self.a.status_file + '.tmp'
+            with open(tmp, 'w') as f:
+                f.write(text)
+            os.replace(tmp, self.a.status_file)
+        except OSError:
+            pass
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--device', default='rover', choices=sorted(VIDPID))
+    ap.add_argument('--stuck-after', type=float, default=15.0,
+                    help='s on USB without a driver before acting (normal binding: < 1 s; '
+                         'the kernel gives up after ~12 s)')
+    ap.add_argument('--max-resets', type=int, default=3)
+    ap.add_argument('--window', type=float, default=600.0)
+    ap.add_argument('--cooldown', type=float, default=20.0,
+                    help='s after a reset before acting again')
+    ap.add_argument('--interval', type=float, default=1.0)
+    ap.add_argument('--reset-cmd', default='/usr/local/sbin/circe_usb_reset')
+    ap.add_argument('--sysfs', default='/sys/bus/usb/devices')
+    ap.add_argument('--kmsg', default='/dev/kmsg')
+    ap.add_argument('--status-file', default='/run/circe_usb_watch.status')
+    ap.add_argument('--dry-run', action='store_true')
+    a = ap.parse_args()
+    w = Watch(a)
+    log(f'watching the {a.device} ({":".join(VIDPID[a.device])}): stuck > {a.stuck_after:.0f} s '
+        f'or kernel error -62 -> {a.reset_cmd} auto {a.device}'
+        + (' [dry run]' if a.dry_run else ''))
+    while True:
+        w.step()
+        w.write_status()
+        time.sleep(a.interval)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(0)

@@ -1,16 +1,22 @@
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="circe_sensor_mast">
 
     <!--
-      Sensor mast: four posts over the RPLidar A1 to a deck carrying the D456.
+      Sensor mast: four posts from the chassis top, around the RPLidar A1, to a deck
+      carrying the D456 directly above the lidar.
       Include after rplidar_a1.urdf.xacro (uses its properties).
-      sensor_shelf_link is the top surface of the deck.
+      sensor_shelf_link is the top surface of the deck = the camera's bottom screw face.
     -->
 
-    <!-- A1 datasheet height. The mesh says 0.051; kept at 0.060 so the camera doesn't move. -->
+    <!-- Measured on the build: top of the camera is 4 in above the chassis top. -->
+    <xacro:property name="camera_top_above_chassis" value="0.1016" />
+    <!-- D455/D456 body height (realsense2_description d455_cam_height). -->
+    <xacro:property name="camera_body_height" value="0.029" />
+
+    <!-- A1 datasheet height. The deck bottom must stay above chassis_top_z + this
+         (currently 0.0666 vs 0.060: 6.6 mm clearance). -->
     <xacro:property name="a1_total_height" value="0.060" />
 
     <!-- Tunables. -->
-    <xacro:property name="shelf_clearance_above_lidar" value="0.010" />
     <xacro:property name="shelf_deck_thickness" value="0.006" />
     <xacro:property name="shelf_deck_size_x" value="0.110" />
     <xacro:property name="shelf_deck_size_y" value="0.130" />
@@ -20,11 +26,11 @@
     <xacro:property name="shelf_mass" value="0.150" />
 
     <!-- Derived geometry (chassis_link frame). -->
-    <xacro:property name="a1_top_above_scan" value="${a1_total_height - a1_scan_plane_z}" />
-    <xacro:property name="shelf_post_length"
-                    value="${a1_scan_plane_z + a1_top_above_scan + shelf_clearance_above_lidar}" />
     <xacro:property name="shelf_deck_top_z"
-                    value="${lidar_mount_z + a1_top_above_scan + shelf_clearance_above_lidar + shelf_deck_thickness}" />
+                    value="${chassis_top_z + camera_top_above_chassis - camera_body_height}" />
+    <!-- Posts run from the chassis top to the deck underside. -->
+    <xacro:property name="shelf_post_length"
+                    value="${shelf_deck_top_z - shelf_deck_thickness - chassis_top_z}" />
 
     <link name="sensor_shelf_link">
 
@@ -64,7 +70,7 @@
         </inertial>
     </link>
 
-    <!-- Yaw 0 (the lidar joint's 180 deg yaw would point the camera backwards). -->
+    <!-- Yaw 0, independent of the lidar's yaw so a lidar remount can't turn the camera. -->
     <joint name="sensor_shelf_to_chassis" type="fixed">
         <parent link="chassis_link"/>
         <child link="sensor_shelf_link"/>
