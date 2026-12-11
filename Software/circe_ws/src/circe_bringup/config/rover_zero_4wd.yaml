@@ -28,3 +28,7 @@ joint_state_publisher:
   ros__parameters:
     publish_default_positions: true
     rate: 30
+
+    # Spool drum angle from spool_sim (circe_gazebo), later the Teensy's encoder.
+    # Nothing publishes it on the rover yet, so the drum stays at 0 as before.
+    source_list: ['/spool/joint_states']

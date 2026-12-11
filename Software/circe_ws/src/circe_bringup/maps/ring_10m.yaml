@@ -1,0 +1,15 @@
+# 10 x 10 m test arena, standard map_server format. The rover starts at (0, 0) facing +x.
+#   - boundary wall at +/-5 m
+#   - inner ring: corner walls 1.5-1.7 m out, a 1.2 m gap centred on each side (E/N/W/S)
+#   - outer ring: 0.8 m blocks 1.2 m outside each gap (so the rover must turn after
+#     exiting) and 0.6 m blocks on the diagonals at (+/-3, +/-3)
+# Every gap is 1.2 m: the centre line stays 0.6 m from both sides, beyond the 0.55 m
+# inflation radius, so it costs nothing to drive through.
+#   ros2 launch circe_bringup nav2_bench.launch.py world_map:=ring_10m auto_mission:=false
+image: ring_10m.pgm
+mode: trinary
+resolution: 0.05
+origin: [-5.0, -5.0, 0.0]
+negate: 0
+occupied_thresh: 0.65
+free_thresh: 0.25

@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>circe_error_codes</name>
+  <version>0.1.0</version>
+  <description>
+    CIRCE error codes: one-byte hex codes (0x00-0xFF, upper digit = subsystem) shared by
+    the Pi and the Teensy. config/error_codes.yaml is the single source; it generates
+    the Python module circe_error_codes (used by circe_diagnostics), the C++ header
+    include/circe_error_codes/error_codes.h (for the Teensy firmware) and the
+    readme and code reference table README.md.
+  </description>
+  <maintainer email="sz1305568@gmail.com">sharif</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake_python</buildtool_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

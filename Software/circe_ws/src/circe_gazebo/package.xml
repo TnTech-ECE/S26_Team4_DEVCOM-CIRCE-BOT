@@ -11,6 +11,19 @@
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
+  <!-- spool_sim (C++, compiles circe_teensy's spool firmware) and cable_viz.py. -->
+  <depend>rclcpp</depend>
+  <depend>std_msgs</depend>
+  <depend>nav_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>circe_msgs</depend>
+  <build_depend>circe_teensy</build_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>tf2_msgs</exec_depend>
+  <exec_depend>tf2_ros_py</exec_depend>
+  <exec_depend>visualization_msgs</exec_depend>
+
   <exec_depend>ros_gz_sim</exec_depend>
   <exec_depend>ros_gz_bridge</exec_depend>
 

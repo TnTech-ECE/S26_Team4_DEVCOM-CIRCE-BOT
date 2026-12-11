@@ -1,0 +1,38 @@
+#!/bin/bash
+# CIRCE: forget the cable laptop's DHCP lease as soon as the cable is unplugged.
+#
+# circe-dhcp hands out exactly one address (192.168.50.1). dnsmasq keeps it reserved for
+# the last laptop until its 2 min lease runs out, so a different laptop plugged in
+# straight after would get nothing (Windows then falls back to 169.254.x.x). dnsmasq
+# can't be told to give it away: a wildcard dhcp-host never counts as "the same host"
+# (config_has_mac() skips wildcard entries). So this watches the cable and, each time
+# it is unplugged, restarts circe-dhcp, whose ExecStartPre deletes the lease file.
+#
+# Run by circe-dhcp-reset.service (installed by install_dhcp.sh). Polls once a second;
+# `read` is a bash builtin, so the only process it starts is sleep.
+#
+#   circe-dhcp-reset [interface]     (default eth0)
+
+IF=${1:-eth0}
+CARRIER=${CIRCE_CARRIER_FILE:-/sys/class/net/$IF/carrier}   # override only for tests
+
+carrier() {
+    local c=0
+    # Reading carrier fails (EINVAL) while the interface is admin-down: count that as 0.
+    read -r c 2>/dev/null < "$CARRIER" || c=0
+    echo "${c:-0}"
+}
+
+last=$(carrier)
+echo "watching $IF (carrier=$last)"
+while true; do
+    sleep 1
+    now=$(carrier)
+    if [ "$last" = 1 ] && [ "$now" != 1 ]; then
+        echo "$IF cable unplugged: clearing the DHCP lease (restarting circe-dhcp)"
+        systemctl restart circe-dhcp.service || echo "restart of circe-dhcp failed" >&2
+    elif [ "$last" != 1 ] && [ "$now" = 1 ]; then
+        echo "$IF cable plugged in"
+    fi
+    last=$now
+done

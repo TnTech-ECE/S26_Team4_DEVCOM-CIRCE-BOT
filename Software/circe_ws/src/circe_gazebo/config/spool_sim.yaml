@@ -1,0 +1,38 @@
+# Cable spool simulator (spool_sim) and tether display (cable_viz.py), spool_sim.launch.py.
+
+spool_sim:
+  ros__parameters:
+    # Firmware loop() spacing, sim time. spool.cpp's control loop needs <= 1000.
+    loop_period_us: 250
+
+    # Must match circe_teensy/src/spool.cpp: STEPS_PER_REV, ENC_CPR, GEAR_RATIO, and
+    # ENC_PER_STEP_SIGN (raw encoder counts per step, in sign; -1 as measured 2026-11-05).
+    # A mismatch makes the PI loop run away and trip the stall.
+    steps_per_rev: 800.0
+    encoder_cpr: 4000.0
+    gear_ratio: 4.0  # must match spool.cpp GEAR_RATIO (4:1 since 2026-11-26)
+    encoder_sign: -1
+
+    odom_topic: /odometry/filtered
+
+    # RViz: joint_state_publisher merges /spool/joint_states (rover_zero_4wd.yaml).
+    drum_joint: spool_drum_to_mount
+    joint_sign: 1.0
+    update_rate: 30.0
+
+    # Set by the launch file when use_gazebo:=true.
+    drum_command_topic: ''
+
+cable_viz:
+  ros__parameters:
+    odom_topic: /odometry/filtered
+    base_frame: base_link
+    exit_frame: spool_mount_link
+    exit_height: 0.14
+
+    point_spacing: 0.25
+    taut_tolerance_m: 0.3
+    # Yellow above max(slack_tolerance_m, slack_tolerance_frac * driven).
+    slack_tolerance_m: 1.0
+    slack_tolerance_frac: 0.05
+    rate: 5.0

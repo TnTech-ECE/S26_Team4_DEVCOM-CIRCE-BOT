@@ -41,6 +41,18 @@ install(
   DESTINATION share/${PROJECT_NAME}
 )
 
+# Firmware sources circe_gazebo's spool_sim compiles on the host (with stand-ins for the
+# Teensy core), so the sim runs the same spool code as the board.
+install(
+  FILES src/spool.cpp src/stepper.cpp
+  DESTINATION share/${PROJECT_NAME}/firmware_src/src
+)
+install(
+  DIRECTORY include/
+  DESTINATION share/${PROJECT_NAME}/firmware_src/include
+  FILES_MATCHING PATTERN "*.h"
+)
+
 install(
   PROGRAMS
     scripts/teensy_bridge.py

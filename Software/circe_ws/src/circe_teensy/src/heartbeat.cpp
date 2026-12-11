@@ -3,7 +3,6 @@
 #include <Arduino.h>
 
 #include "bridge.h"
-#include "estop.h"
 #include "protocol.h"
 #include "spool.h"
 
@@ -37,7 +36,7 @@ void heartbeat_update() {
   hb.last_pi_counter = g_last_pi_counter;
   hb.spool_enabled = spool_enabled() ? 1 : 0;
   hb.last_speed = spool_speed();
-  hb.flags = (heartbeat_pi_alive() ? HB_PI_ALIVE : 0) | (estop_active() ? HB_ESTOP : 0) |
+  hb.flags = (heartbeat_pi_alive() ? HB_PI_ALIVE : 0) |
              (spool_may_run() ? HB_SPOOL_RUN : 0);
   if (bridge_send(MSG_TEENSY_HEARTBEAT, &hb, sizeof(hb))) g_counter++;
 }

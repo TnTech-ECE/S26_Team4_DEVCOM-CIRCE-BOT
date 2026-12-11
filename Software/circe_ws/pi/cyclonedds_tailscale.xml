@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- /etc/cyclonedds/rover.xml plus Tailscale, for viewing the Pi from a laptop on
+     another network. Tailscale carries no multicast, so the laptop finds the Pi by
+     unicast (laptop/cyclonedds_tailscale.xml lists this Pi as a peer). Use it only for
+     the launch you want to see remotely:
+       CYCLONEDDS_URI=file://$HOME/circe_ws/pi/cyclonedds_tailscale.xml ros2 launch ...
+     No wlan0/eth0: with them Cyclone answers the laptop out of wlan0, with a source
+     address Tailscale drops, so the laptop never hears back. lo carries the Pi's own
+     traffic, so LAN viewers can't connect while this file is in use.
+     ParticipantIndex auto gives each process a well-known port the laptop can probe;
+     the max must stay above the number of ROS processes in the full bringup. -->
+<CycloneDDS xmlns="https://cdds.io/config">
+  <Domain Id="any">
+    <General>
+      <Interfaces>
+        <NetworkInterface name="lo" multicast="true"/>
+        <NetworkInterface name="tailscale0" multicast="false"/>
+      </Interfaces>
+    </General>
+    <Discovery>
+      <ParticipantIndex>auto</ParticipantIndex>
+      <MaxAutoParticipantIndex>120</MaxAutoParticipantIndex>
+    </Discovery>
+    <!-- Same as dds_buffers.sh adds to rover.xml; needs its sysctl. -->
+    <Internal>
+      <SocketReceiveBufferSize min="10MB"/>
+    </Internal>
+  </Domain>
+</CycloneDDS>

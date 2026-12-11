@@ -1,0 +1,131 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+  - Class: rviz_common/Views
+    Name: Views
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Cell Size: 0.5
+      Plane Cell Count: 20
+      Reference Frame: odom
+      Value: true
+    - Alpha: 1.0
+      Class: rviz_default_plugins/RobotModel
+      Description Source: Topic
+      Description Topic:
+        Value: /robot_description
+      Enabled: true
+      Name: RobotModel
+      Value: true
+    - Class: rviz_default_plugins/TF
+      Enabled: false
+      Name: TF
+      Value: false
+    # Points built in RViz from the depth image (~24 Mbit/s), not the driver's
+    # pointcloud (~160 Mbit/s), so this works over WiFi. Coloured by height so steps,
+    # slopes and holes stand out.
+    - Class: rviz_default_plugins/DepthCloud
+      Name: Depth points
+      Enabled: true
+      Depth Map Topic: /camera/camera/depth/image_rect_raw
+      Depth Map Transport Hint: raw
+      Color Image Topic: ""
+      Queue Size: 5
+      Occlusion Compensation:
+        Value: false
+      Style: Points
+      Size (Pixels): 2
+      Color Transformer: AxisColor
+      Axis: Z
+      Use Fixed Frame: true
+      Autocompute Value Bounds: false
+      Min Value: -0.3
+      Max Value: 0.3
+      Decay Time: 0
+      Value: true
+    # Raw D456 IMU, fused by imu_fusion.py into base_link roll/pitch.
+    - Class: rviz_imu_plugin/Imu
+      Name: IMU attitude (/imu/data)
+      Enabled: true
+      Topic:
+        Value: /imu/data
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Depth: 5
+      Box properties:
+        Enable box: true
+        x_scale: 0.4
+        y_scale: 0.3
+        z_scale: 0.05
+        Box color: 0; 170; 255
+        Box alpha: 0.5
+      Axes properties:
+        Enable axes: true
+        Axes scale: 0.3
+      Acceleration properties:
+        Enable acceleration: true
+        Derotate acceleration: true
+        Acc. vector scale: 0.05
+        Acc. vector color: 255; 0; 0
+        Acc. vector alpha: 1
+      Value: true
+    # terrain_node publishes volatile; a transient-local subscriber would get nothing.
+    - Class: rviz_default_plugins/Map
+      Name: Terrain grid
+      Enabled: true
+      Topic:
+        Value: /terrain/grid
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Depth: 1
+      Color Scheme: costmap
+      Alpha: 0.6
+      Draw Behind: true
+      Value: true
+    # What Nav2's controller sees: terrain_layer + inflation (camera_view use_costmap).
+    - Class: rviz_default_plugins/Map
+      Name: Local costmap
+      Enabled: true
+      Topic:
+        Value: /local_costmap/costmap
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Depth: 1
+      Update Topic:
+        Value: /local_costmap/costmap_updates
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Depth: 5
+      Color Scheme: costmap
+      Alpha: 0.7
+      Draw Behind: false
+      Value: true
+  Global Options:
+    Fixed Frame: odom
+    Frame Rate: 30
+  Name: root
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+  Value: true
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 4.0
+      Focal Point:
+        X: 1.5
+        Y: 0.0
+        Z: 0.0
+      Name: Current View
+      Pitch: 0.6
+      Value: Orbit (rviz)
+      Yaw: 3.4
+Window Geometry:
+  Height: 800
+  Width: 1200

@@ -6,25 +6,56 @@
     # ---- terrain_node.py ----
     # odom, not map, so the grid doesn't jump on SLAM corrections.
     global_frame: odom
+    # Also scan_pitch_filter's body frame: it looks up the lidar mount (yawed 180 deg)
+    # against it on /tf_static to turn scan bearings into body bearings.
     robot_frame: base_link
 
     # Ground first visible at ~0.62 m. Past 4 m depth noise ~ step_lethal.
     roi_min_range: 0.6
     roi_max_range: 4.0
     roi_half_width: 2.0
+    # Also read the image rows that see surfaces up to this height (m) within the ROI.
+    # The camera (0.275 m) is barely above the lidar plane (0.229 m), so the part of a ramp
+    # the lidar hits sits near the camera's horizon, outside the flat-ground rows, and was
+    # never measured (scan_pitch_filter's terrain cut needs it). ~13 more rows at 0.25;
+    # their flat-ground hits are past depth_max, so they add only raised surfaces.
+    # Keep it above lidar_height and below the camera height.
+    roi_max_height: 0.25
 
     # D456 minimum depth.
     depth_min: 0.4
     depth_max: 4.5
 
     pixel_stride: 4
+    # Row step for the raised-surface rows (roi_max_height): near the horizon one row
+    # lands ~8 cm further up a ramp, so every 4th row left most cells unmeasured.
+    raised_row_stride: 1
 
     # Must match the costmap resolution in nav2_params.yaml.
     resolution: 0.05
     grid_size_m: 12.0
 
-    # Per frame; ~2.3 s half-life at 15 Hz.
+    # Per frame, so the half-life follows the camera rate: ~6.9 s at the D456's 5 Hz
+    # (3.5 s in sim at 10 Hz). Kept at 0.98 so cells collect as many points as at 15 Hz.
     decay: 0.98
+
+    # A cell whose new points average more than change_threshold (m) from its history in
+    # change_frames consecutive frames restarts from the new evidence, so a moved person or
+    # box clears in ~0.4 s instead of fading over several seconds. Needs min_points_per_cell
+    # of history. Well above per-frame height noise (~1 cm), below step_lethal. 0 = off.
+    # change_frames > 1 so a single edge pixel can't wipe a real obstacle.
+    change_threshold: 0.05
+    change_frames: 2
+
+    # Free-space clearing: a ray that reached a farther point passed over each cell on the
+    # way; a cell whose stored height is more than clear_margin (m) above that ray can't
+    # hold an obstacle, so it counts toward change_frames too. This clears cells the
+    # every-pixel_stride sampling never lands on. Rays are ignored for the last
+    # clear_stop_distance (m) before their hit, where they skim the ground. 0 = off.
+    # Tested on a synthetic 30 cm box: fully detected while present, gone 0.4 s after it
+    # was removed (0.05 / 0.25 left a stale cell; the old fade kept 22 lethal cells > 10 s).
+    clear_margin: 0.04
+    clear_stop_distance: 0.15
     # Below this a cell is UNKNOWN (-1), never lethal.
     min_points_per_cell: 3.0
     # Low-confidence cells get scaled-down cost.
@@ -49,6 +80,48 @@
     drop_warn: 0.04
     drop_lethal: 0.08
 
+    # Hidden drop-offs. From above, a ledge (ramp side or top end, kerb, stair) hides the
+    # ground just past its lip, so step_down never sees both sides. Along each image
+    # column, a sample more than drop_lethal below the highest of the previous
+    # shadow_lookback (nearer) samples marks the lip and the hidden strip as lethal.
+    # Only within shadow_max_range (m, horizontal, from the camera): farther out a ledge
+    # and a drivable downslope look alike and rows are sparse (1.5 m keeps a visible
+    # slope below ~23 deg from triggering).
+    # Memory is deliberately small. A detection lasts shadow_hold s after it was last seen,
+    # except while within shadow_hold_radius (m) of the robot: the camera sees no ground
+    # under ~0.6 m and nothing beside or behind, so a lip there can't be re-checked (with
+    # a 3 s hold alone the rover stopped at the ramp's top, forgot it, and drove off the
+    # side). Expired marks are gone for good. Ground seen continuous along a column
+    # (consecutive samples within shadow_clear_gap m, no drop) clears a mark at once, so
+    # the "drop" behind a person's legs vanishes once the floor there is visible again.
+    # The near-robot hold ends shadow_hold_max s after the scan last detected the drop
+    # (2026-11-29; negative = no limit, the old behaviour). Marks just short of the nearest
+    # floor the camera reads (~0.55 m ahead) can never be cleared by continuous ground, so
+    # without a limit they stayed until the rover drove 1 m away, right in its path.
+    # Trade-off: the rover now forgets a real lip it can't see once it has waited at it
+    # longer than this. Columns are walked from the nearest ground outwards whichever
+    # way up the camera is mounted (it walked backwards on the upside-down mount).
+    shadow_drop: true
+    shadow_max_range: 1.5
+    shadow_lookback: 2
+    shadow_hold: 3.0
+    shadow_hold_radius: 1.0
+    shadow_clear_gap: 0.3
+    shadow_hold_max: 10.0
+    # Only a lip at most this high (m, base_link at 0; the floor reads ~-0.02) starts a
+    # drop: the top of a box is a lip too, and the floor hidden behind it was marked
+    # (2026-11-29). Negative = any height.
+    shadow_lip_max_z: 0.06
+    # Only a gap the lip can actually hide counts (2026-12-03). With camera height h, a lip at
+    # horizontal distance d and height z_lip, ground at z_far reappears from
+    # d_end = d (h - z_far) / (h - z_lip). A far sample past d_end (1 + shadow_gap_tol) +
+    # shadow_gap_slack is a hole in the depth image (grass, glare), not a hidden drop: on
+    # grass that painted 1.5-4 m lethal streaks (bags circe_0030/0032). Negative tol = off.
+    # A mark reaches at most shadow_paint_max (m) past the lip (was: up to the far sample).
+    shadow_gap_tol: 0.3
+    shadow_gap_slack: 0.15
+    shadow_paint_max: 1.0
+
     # Step and slope use different windows, or ramps read as steps.
     step_window: 3
     slope_window: 5
@@ -64,10 +137,12 @@
     # Removes ground returns when the body tilts; the EKF's TF stays level (two_d_mode).
     scan_in: /scan
     scan_out: /scan_filtered
+    # Overridden by terrain.launch.py's imu_topic (/imu/attitude on the real rover).
     imu_topic: /imu/data
 
-    # lidar_mount_z; change if the lidar is remounted.
-    lidar_height: 0.295
+    # Scan plane above ground (rplidar_a1.urdf.xacro: on the chassis top, 0.229 m);
+    # change if the lidar is remounted. The mount yaw comes from /tf_static.
+    lidar_height: 0.229
 
     # Fraction of the geometric ground-strike range to cut at.
     range_margin: 0.85
@@ -77,8 +152,34 @@
     # Safety floor; raise it, never lower it.
     min_keep_range: 0.35
 
+    # Removed returns at their true range: a debug view (RViz) of what was cut.
+    scan_ground_out: /scan_ground
+
     # On timeout, pass the raw scan through (fail open).
     imu_timeout: 0.5
+
+    # Terrain cut: drop returns that land on ground the depth camera measured as drivable.
+    # The scan plane is only lidar_height up, so a ramp rising above it (the indoor ramp's
+    # upper end from the floor) is a real return that reads as a wall. A return is dropped
+    # only when the 3x3 cells around its hit point form one smooth drivable surface: at
+    # least ground_min_cells measured, none lethal (lethal_cost), heights within step_lethal
+    # of each other, and the hit within ground_margin (m) of all of them -- AND that surface
+    # continues back toward the robot: along the beam, the ground_trace metres before the
+    # hit are at least ground_trace_known measured, none lethal, no step steeper than
+    # slope_lethal (+ half ground_margin of noise). The trace separates a ramp from a wall:
+    # near camera height a wall face looks like a smooth surface at lidar height, but it is
+    # an island with unmeasured floor or a height jump in front of it. Unseen cells keep
+    # their returns. Skipped when the terrain map or odometry is older than its timeout
+    # (s), e.g. camera down.
+    use_terrain_ground: true
+    terrain_topic: /terrain/heights
+    odom_topic: /odometry/filtered
+    ground_margin: 0.06
+    ground_min_cells: 3
+    ground_trace: 0.5
+    ground_trace_known: 0.6
+    terrain_timeout: 1.0
+    odom_timeout: 0.5
 
     # ---- terrain_node attitude ----
     # Use IMU roll/pitch, since TF reports level (two_d_mode).
@@ -87,5 +188,29 @@
     # Cells the robot has driven over are always free. Keep on.
     clear_driven: true
 
-    # Just over the footprint's circumscribed radius (0.326 m).
-    driven_radius: 0.4
+    # The footprint rectangle (0.273 x 0.178 m half-sizes) plus ~1.5-2 cm. Was a 0.4 m
+    # circle, which reached ~0.13 m past the front bumper and cleared drop-off lips
+    # before the wheels got there.
+    driven_half_length: 0.29
+    driven_half_width: 0.20
+
+    # Forget what the camera can't see (2026-11-15). Out of view a cell gets no new
+    # evidence, so decay alone kept a passed obstacle lethal ~30-45 s. Now a cell out of
+    # view goes back to unknown (the lidar layer decides) forget_after s after it was last
+    # seen. The keep zone keeps memory for keep_hold s instead: the strip ahead of the
+    # bumper (the camera's blind zone, under roi_min_range, where the rover drives next)
+    # and the circle it sweeps turning in place. The lidar (0.229 m up) can't see low
+    # obstacles there either. A negative hold disables that zone's forgetting.
+    # ~/clear (std_srvs/Empty, called by TerrainLayer on a Nav2 costmap clear) forgets
+    # everything outside the keep zone at once.
+    # "In view" also needs a depth reading within view_depth_window px of where the cell
+    # lands in the image (2026-11-29; negative = skip the check). Cells where the D456
+    # returns no depth (too close, the image edges) used to count as in view: never
+    # forgotten and never re-measured, they lingered 30-90 s.
+    forget_unseen: true
+    forget_after: 0.0
+    view_depth_window: 2
+    keep_ahead: 0.9          # m ahead of base_link (bumper 0.27, camera sees ground from ~0.6)
+    keep_half_width: 0.35    # rover half-width 0.18 + margin
+    keep_radius: 0.45        # turn-in-place sweep: corner radius 0.33 + margin
+    keep_hold: 5.0

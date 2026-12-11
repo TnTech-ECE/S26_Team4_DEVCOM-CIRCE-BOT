@@ -16,8 +16,9 @@ slam_toolbox:
     map_frame: map
     # No base_footprint in the URDF.
     base_frame: base_link
-    # Filtered so ground strikes on slopes aren't mapped as walls.
-    scan_topic: /scan_filtered
+    # /scan_filtered (ground strikes on slopes removed) through scan_gate (slam.launch.py):
+    # scans with too few returns never reach SLAM, so it can't drift on them (2026-12-03).
+    scan_topic: /scan_slam
     use_map_saver: true
     mode: mapping
 
@@ -32,7 +33,10 @@ slam_toolbox:
     max_laser_range: 12.0
 
     minimum_time_interval: 0.5
-    transform_timeout: 0.2
+    # map->odom is stamped (last scan stamp + this). A1 scans arrive ~175 ms
+    # after their stamp at ~5.6 Hz, so 0.2 left map->odom up to ~155 ms in the
+    # past and MPPI failed every goal ("Unable to transform goal pose"). (From the Pi.)
+    transform_timeout: 0.5
     tf_buffer_duration: 30.0
     stack_size_to_use: 40000000
     enable_interactive_mode: true
@@ -56,7 +60,9 @@ slam_toolbox:
     loop_match_minimum_chain_size: 10
     loop_match_maximum_variance_coarse: 3.0
     loop_match_minimum_response_coarse: 0.35
-    loop_match_minimum_response_fine: 0.45
+    # Was 0.45 (2026-11-29). With ~10 lidar points per scan (big room, tables) a weak
+    # match must not close a loop and rotate the whole map.
+    loop_match_minimum_response_fine: 0.6
 
     # Correlation Parameters
     # Was 0.5. Limits how far one bad match can move the pose.
@@ -71,10 +77,15 @@ slam_toolbox:
 
     # Scan Matcher Parameters. Smaller penalty values = trust odometry more.
     distance_variance_penalty: 0.5
-    angle_variance_penalty: 1.0
+    # Was 1.0 (2026-11-29): heading now from the IMU yaw rate, better than a sparse match.
+    angle_variance_penalty: 0.5
 
     fine_search_angle_offset: 0.00349
-    coarse_search_angle_offset: 0.349
+    # Was 0.349 (+-20 deg). With ~10 points per scan almost any angle in that window fit:
+    # SLAM turned the heading ~20 deg per update in turns and map->odom drifted 14 m,
+    # 170 deg (bag circe_0021_20261129_195726). +-5 deg covers the IMU heading error
+    # between updates (minimum_travel_heading 0.2 rad).
+    coarse_search_angle_offset: 0.087
     coarse_angle_resolution: 0.0349
     # Was 0.9, which made angle_variance_penalty nearly inert (hill yaw error 14.6 -> 1.6 deg).
     minimum_angle_penalty: 0.6

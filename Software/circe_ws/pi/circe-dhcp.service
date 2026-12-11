@@ -1,0 +1,15 @@
+[Unit]
+Description=CIRCE DHCP for the direct laptop cable (eth0 -> 192.168.50.1)
+After=network.target
+Wants=network.target
+
+[Service]
+# Start with no leases, so whichever laptop is plugged in next gets 192.168.50.1 at once.
+# circe-dhcp-reset.service restarts this unit each time the cable is unplugged.
+ExecStartPre=/bin/rm -f /var/lib/misc/circe-dhcp.leases
+ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --conf-file=/etc/circe/circe-dhcp.conf
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

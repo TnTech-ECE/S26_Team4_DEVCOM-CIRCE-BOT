@@ -1,0 +1,218 @@
+CIRCE: CirceSoft dashboard and RViz on a laptop
+================================================
+New laptop? Do LAPTOP_SETUP.txt (files + install) and SSH_SETUP.txt (ssh circe) first.
+More detail: src/circe_comm/ground/README.md and src/circe_comm/README.md.
+
+How it fits together
+--------------------
+  LAPTOP  circesoft_comm.py   WebSocket SERVER on port 8000: the dashboard. Shows
+                              telemetry, sends your commands and a heartbeat at 20 Hz.
+  ROVER   circebot_comm.py    connects OUT to ws://192.168.50.1:8000/ws (the cable laptop),
+                              sends telemetry at 20 Hz, turns commands into missions.
+  RVIZ    (Linux + ROS only)  reads ROS topics from the Pi over the same cable (DDS).
+
+Either side can start first; the rover keeps retrying and reconnects by itself after a
+drop. The dashboard needs no ROS. Dashboard and RViz run at the same time.
+
+Network on the cable (nothing to configure on the laptop):
+  Pi   eth0 = 192.168.50.2, always, with or without a cable
+  Pi   hands out 192.168.50.1 to whichever laptop is plugged in (one laptop at a time)
+  Laptop keeps its internet on Wi-Fi: the cable gives no gateway.
+
+
+A. ONE-TIME SETUP (per laptop)
+==============================
+  1. Files and Python packages: LAPTOP_SETUP.txt steps 2-3.
+  2. Windows: the firewall rule for port 8000 (LAPTOP_SETUP.txt step 3).
+  3. Ethernet set to automatic (DHCP). This is the default on every OS.
+  4. SSH aliases: SSH_SETUP.txt.
+
+
+B. EACH RUN (field, direct cable)
+=================================
+B1. Plug the cable into the Pi and the laptop. Wait ~10 s. Check the laptop has 192.168.50.1:
+       Linux:    ip -br addr        Windows:  ipconfig
+
+B2. Start the dashboard on the laptop:
+       cd ~/circe_ws/src/circe_comm/ground
+       python3 circesoft_comm.py               (Windows: py circesoft_comm.py)
+    It shows "Waiting for telemetry response from CirceBot ..." until the rover connects.
+    Make the terminal about 45 rows tall.
+
+B3. Start the robot on the Pi. Start it DETACHED from SSH: an SSH session over the tether
+    dies when the cable drops, and a launch typed into it dies with it (the rover stops).
+
+       ssh circe
+       tmux new -A -s circe                    (needs: sudo apt install tmux)
+       ros2 launch circe_bringup circe_bringup.launch.py use_comm:=true
+         detach: Ctrl-b then d     back later: ssh circe, then tmux attach -t circe
+         stop:   attach, then Ctrl-C
+
+    Without tmux:
+       setsid nohup ros2 launch circe_bringup circe_bringup.launch.py use_comm:=true \
+           > ~/circe_logs/bringup_$(date +%H%M%S).log 2>&1 < /dev/null &
+       tail -f ~/circe_logs/bringup_*.log      (Ctrl-C only stops the tail)
+       stop:   pkill -INT -f "ros2 launch circe_bringup"
+
+    Wait for "CIRCE IS UP" (about 40 s). Each layer is checked before the next starts;
+    if one fails, the log says which (see TROUBLESHOOTING).
+
+B4. Check the link:
+    Laptop: the dashboard fills in (position, speed, nav state, HEALTH, latency/RTT).
+    Pi: every 5 s the rover logs
+       TX 20.0 msg/s acks 20.0/s RTT~1.3ms cmds 0 dl 200 (missing 0) | pos=(0.00,0.00) nav=IDLE ...
+         TX       must stay >= 10 (normally 20)
+         dl       must grow by >= 50 per line (about 100 at the default 20 Hz)
+         missing  must stay under 1 % of dl
+         RTT      a few ms on the cable
+
+B5. (Optional, Linux) RViz:
+       CIRCE_CABLE=1 ~/circe_ws/laptop/view_robot.sh
+    The laptop needs 192.168.50.1 before RViz starts. Keep camera/depth displays off unless
+    the link is strong. CirceSoft has priority: close RViz if the link is weak.
+
+B6. Send the mission (section C). The cable can be pulled and replugged at any time:
+    the dashboard reconnects within a few seconds, RViz within about 5 s.
+
+B7. End of run: stop the mission (stop), stop the robot (B3 "stop"). The bag is in
+    ~/circe_bags on the Pi.
+
+
+C. COMMANDS (type at the "> " line, then Enter)
+===============================================
+     goto X Y [ID]         LOAD one point                (short: g)
+     path X1 Y1 X2 Y2 ...  LOAD points to drive in order (short: p)
+     start [PATH_ID]       drive what is loaded          (short: go)
+     stop [reason]         cancel and forget the load; rover halts (short: s)
+     gps LAT LON [ALT]     send a GPS reference;  gps off
+     help                  list the commands
+
+  goto/path only LOAD. The dashboard shows LOADED and "Type start to go"; nothing moves
+  until start. Start is refused (LAST CMD says why) if the e-stop is engaged, SLAM has no
+  position yet, or Nav2 is not running. Loading while driving is refused: stop first.
+
+  Coordinates are metres in the map frame: origin = where the rover started, +x = the way
+  it faced at start-up, +y = its left.
+  Backspace edits, Esc or Ctrl-U clears the line, Ctrl-C quits.
+
+  - The spool is automatic: it pays out while a mission drives, stops at stop/e-stop,
+    and the mission ends when only the 1 m reserve is left.
+  - Commands typed while the rover is disconnected are not queued.
+  - stop is not an emergency stop (about 0.3 s to zero speed). The e-stop button is.
+
+
+D. E-STOP: WHAT HAPPENS AND WHAT TO DO
+======================================
+Pressing the e-stop cuts power to the motor controller, so it drops off USB.
+Automatically:
+  - the rover's goal is cancelled and position tracking is frozen (no drift);
+  - on release, the Pi sees the controller again; the motor driver reconnects within
+    ~5 s (it restarts itself every second until the controller answers);
+  - if the controller comes back stuck (kernel "error -62" or "HC died"), the
+    circe-usb-watch service resets its USB port by itself (whole USB controller only if
+    the port reset fails), up to 3 times in 10 min.
+What you do:
+  1. Release the e-stop. Wait ~10 s.
+  2. On the Pi, check it is back:
+        ls -l /dev/rover-control                     (exists = back)
+        cat /run/circe_usb_watch.status              (state=bound = good)
+  3. Load and start the mission again from the dashboard. Nothing resumes by itself.
+If it is not back after 30 s, or the watch log says "giving up":
+  press the e-stop, WAIT 10 s, release (a full power cycle of the controller).
+  Watch:   journalctl -u circe-usb-watch -f
+  By hand: ros2 run circe_bringup usb_recover.py   (USB_RESET_COMMANDS.txt)
+
+Plug the motor controller into the USB port on the SAME USB controller as the lidar, not
+the camera's: the automatic reset never resets a controller the camera is on. Check:
+     /usr/local/sbin/circe_usb_reset status
+       rover  4-x  xhci-hcd.1  OK        lidar  4-x  xhci-hcd.1  OK
+       camera 3-1  xhci-hcd.0  OK                    (rover and camera must differ)
+
+
+E. TROUBLESHOOTING
+==================
+Dashboard stays on "Waiting for telemetry"
+  - Laptop has no 192.168.50.1 (B1). See "No 192.168.50.1" below.
+  - Robot not started with use_comm:=true, or not up yet. On the Pi:
+        ros2 node list | grep circebot
+  - Windows firewall: the port 8000 rule (A2) is missing.
+  - From the Pi:  ping 192.168.50.1     (no answer = network/firewall problem)
+
+No 192.168.50.1 on the laptop (169.254.x.x or nothing)
+  - Unplug, wait 5 s, replug, wait 10 s.
+  - Ethernet set to a fixed address: set it to automatic (SSH_SETUP.txt troubleshooting).
+    Linux, if there is no automatic profile at all (DEVICE from  nmcli dev status):
+        sudo nmcli con add type ethernet ifname <DEVICE> con-name circe-auto ipv4.method auto
+        sudo nmcli con up circe-auto
+  - Swapping laptops: the address frees as soon as the old cable is out. If it is still
+    stuck, on the Pi:  sudo rm /var/lib/misc/circe-dhcp.leases && sudo systemctl restart circe-dhcp
+  - Pi side:  journalctl -u circe-dhcp -n 20    (expect DHCPACK(eth0) 192.168.50.1)
+
+Dashboard: "DISCONNECTED Ns", then "LINK DOWN"
+  - The cable dropped. Nothing to do; it reconnects after replugging.
+  - Keeps happening: on the Pi
+        journalctl -k | grep "eth0: Link"     (Down/Up lines = cable, connector or slip ring)
+        cat /sys/class/net/eth0/speed          (1000 or 100 is fine; 10 = bad pair)
+        ip -s link show eth0                   (RX/TX errors rising while the spool turns
+                                                = slip ring)
+
+RViz: no topics, "No tf data"
+  - Not started with CIRCE_CABLE=1, or started before the laptop had 192.168.50.1.
+  - On the Pi:  ip -br addr show eth0     must show 192.168.50.2
+  - Laptop firewall (Ubuntu ufw):  sudo ufw allow from 192.168.50.0/24
+  - Check from the laptop:  CIRCE_CABLE=1 source ~/circe_ws/laptop/env.sh && ros2 topic list
+
+Bringup stops at a gate ("... NOT STARTED: the "X" gate timed out")
+  - base:   the motor controller is not on USB (e-stop pressed? motor battery flat?).
+            ls -l /dev/rover-control. Release the e-stop / charge, then relaunch.
+  - lidar:  the lidar did not start scanning. Look for it:
+                grep -h "Can not start scan" ~/.ros/log/sllidar_node_*.log | tail -1
+            Fix: stop the robot, then
+                sudo -n /usr/local/sbin/circe_usb_reset port lidar
+            wait 5 s and relaunch. If it fails again: unplug the lidar USB, wait 5 s, plug
+            it back in, relaunch. (Seen after an e-stop on 11-25; the driver does not
+            retry by itself.)
+  - Other gates: the log line names the topic it waited for.
+
+Motor controller does not come back after the e-stop: section D.
+
+Dashboard on the laptop fails to start
+  - "No module named CirceBot2CirceSoft_pb2" or "No module named circe_comm": the files
+    were not copied from the Pi's bundle. Redo LAPTOP_SETUP.txt step 2.
+  - protobuf "gencode"/"runtime_version" error:  pip install --upgrade protobuf
+  - "No module named websockets":  pip install websockets   (Linux: re-run setup.sh)
+
+HEALTH shows STALE         the rover's diagnostics are not running yet (fine on the bench).
+BATTERY/CABLE "no data"    the Teensy is not sending those readings.
+
+No laptop: a stand-in on the Pi prints telemetry and takes the same commands
+     ros2 run circe_comm ground_echo.py --hz 20
+     ros2 launch circe_comm circe_comm.launch.py url:=ws://127.0.0.1:8000/ws
+
+
+F. OTHER CONNECTIONS (bench only)
+=================================
+The field uses only the cable. For the bench:
+  Same Wi-Fi, dashboard + RViz (no Tailscale; RViz on the cable shows nothing meanwhile):
+     Pi:      CYCLONEDDS_URI=file://$HOME/circe_ws/pi/cyclonedds_wifi.xml \
+                ros2 launch circe_bringup circe_bringup.launch.py use_comm:=true comm_url:=ws://<laptop-wifi-ip>:8000/ws
+     Wi-Fi laptops:  CIRCE_WIFI=1 ~/circe_ws/laptop/view_robot.sh
+              (Pi's Wi-Fi address moved from 10.104.132.133? add CIRCE_PI_IP=<address>;
+              on the Pi:  ip -br addr show wlan0)
+     Dashboard on the cable laptop instead: leave out comm_url:=... (default 192.168.50.1).
+     RViz on the cable laptop does not work during this launch (pi/cyclonedds_wifi.xml has
+     no eth0: with it, Wi-Fi laptops saw nothing).
+     Without the CYCLONEDDS_URI= part the dashboard still works, but RViz only on the cable.
+  Tailscale (dashboard + RViz from anywhere):
+     Pi:      CYCLONEDDS_URI=file://$HOME/circe_ws/pi/cyclonedds_tailscale.xml \
+                ros2 launch circe_bringup circe_bringup.launch.py use_comm:=true comm_url:=ws://<laptop-tailscale-ip>:8000/ws
+     Laptop:  CIRCE_TAILSCALE=1 ~/circe_ws/laptop/view_robot.sh
+     While this runs, a laptop on the cable cannot see the robot.
+
+The robot and the laptop must run the same circe_comm (proto/ and ground/). After changing
+either on the Pi, rebuild the bundle (LAPTOP_SETUP.txt step 2) and copy it again.
+
+NEVER plug the Pi's Ethernet into a building/school network: its DHCP server would hand
+addresses to other machines. Turn it off first:  sudo systemctl disable --now circe-dhcp
+(back on: sudo systemctl enable --now circe-dhcp). Pi-side install on a new image:
+sudo ~/circe_ws/pi/install_dhcp.sh

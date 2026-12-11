@@ -4,7 +4,7 @@
   <name>circe_control</name>
   <version>0.1.0</version>
   <description>
-    Command plumbing for CIRCE: gamepad teleop today; twist_mux arbitration and the
+    Command plumbing for CIRCE: gamepad and arrow-key teleop today; twist_mux arbitration and the
     software e-stop when those land (IMPLEMENTATION_PLAN.md Phase 5).
   </description>
   <maintainer email="sz1305568@gmail.com">sharif</maintainer>
@@ -16,6 +16,10 @@
   <exec_depend>roverrobotics_input_manager</exec_depend>
 
   <exec_depend>joy</exec_depend>
+
+  <!-- key_teleop.py: arrow keys -> /cmd_vel -->
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
 
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>

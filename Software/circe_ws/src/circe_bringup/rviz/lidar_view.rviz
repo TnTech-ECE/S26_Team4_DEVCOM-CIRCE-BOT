@@ -1,0 +1,76 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+  - Class: rviz_common/Views
+    Name: Views
+Visualization Manager:
+  Class: ""
+  Displays:
+    # 1 m cells, so ranges can be read off the grid (20 m across, A1 max is 12 m).
+    - Class: rviz_default_plugins/Grid
+      Name: Grid (1 m)
+      Cell Size: 1.0
+      Plane Cell Count: 20
+      Reference Frame: <Fixed Frame>
+      Value: true
+    # Red = +X = bearing 0. On the rover the lidar is yawed 180 deg, so this is the rear.
+    - Class: rviz_default_plugins/Axes
+      Name: lidar_link
+      Length: 0.5
+      Radius: 0.02
+      Reference Frame: <Fixed Frame>
+      Value: true
+    # The driver publishes reliable, but best effort matches any publisher.
+    - Class: rviz_default_plugins/LaserScan
+      Name: Raw sweep (/scan_raw)
+      Enabled: true
+      Topic:
+        Value: /scan_raw
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Depth: 5
+      Style: Flat Squares
+      Size (m): 0.12
+      Alpha: 1.0
+      Color Transformer: FlatColor
+      Color: 0; 255; 0
+      Decay Time: 0
+      Use Fixed Frame: true
+      Value: true
+    # What the robot's consumers get: the rear +/-30 deg is deleted.
+    - Class: rviz_default_plugins/LaserScan
+      Name: Rear masked (/scan)
+      Enabled: false
+      Topic:
+        Value: /scan
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Depth: 5
+      Style: Flat Squares
+      Size (m): 0.12
+      Alpha: 1.0
+      Color Transformer: FlatColor
+      Color: 255; 170; 0
+      Decay Time: 0
+      Use Fixed Frame: true
+      Value: false
+  Global Options:
+    Fixed Frame: lidar_link
+    Frame Rate: 30
+  Name: root
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+  Value: true
+  Views:
+    Current:
+      Class: rviz_default_plugins/TopDownOrtho
+      Name: Current View
+      Scale: 40
+      X: 0
+      Y: 0
+      Value: TopDownOrtho (rviz_default_plugins)
+Window Geometry:
+  Height: 800
+  Width: 1200

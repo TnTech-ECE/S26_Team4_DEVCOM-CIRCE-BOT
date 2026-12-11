@@ -1,0 +1,139 @@
+CIRCE: start the robot over SSH on Wi-Fi, then view it in RViz and rqt robot monitor
+=====================================================================================
+For the bench or a demo: laptops on the SAME Wi-Fi as the Pi (e.g. EagleNet), no cable
+needed. A laptop on the cable (CirceSoft dashboard, any OS) can join at the same time.
+Different networks: use Tailscale instead (CIRCESOFT_LAPTOP_SETUP.txt section F).
+
+  Pi Wi-Fi address:  10.104.132.133 (DHCP: it can change; on the Pi:  ip -br addr show wlan0)
+  SSH alias:         ssh circe-wifi   (SSH_SETUP.txt)
+
+Why a special launch: the Pi's normal ROS settings (/etc/cyclonedds/rover.xml) use the
+cable only, so Wi-Fi laptops see nothing. pi/cyclonedds_wifi.xml puts ROS on Wi-Fi
+instead (meanwhile RViz on the cable shows nothing; the CirceSoft dashboard on the cable
+still works). The robot's own nodes talk over loopback, so a Wi-Fi drop never affects
+the robot itself: viewers just freeze until it comes back.
+
+
+1. ONE-TIME, EACH LINUX LAPTOP (RViz / rqt)
+===========================================
+Ubuntu 24.04 + ROS 2 Jazzy, then copy the workspace bundle and run setup.sh
+(LAPTOP_SETUP.txt steps 1-3). Over Wi-Fi:
+     scp circe-wifi:circe_ws_laptop.tar.gz ~
+     rm -rf ~/circe_ws.old; [ -d ~/circe_ws ] && mv ~/circe_ws ~/circe_ws.old
+     tar -xzf ~/circe_ws_laptop.tar.gz -C ~
+     ~/circe_ws/laptop/setup.sh
+setup.sh installs the RViz plugins and rqt robot monitor, and opens the laptop firewall
+(if ufw is on) for the Pi's Wi-Fi address. Re-run it after copying a newer bundle.
+If the bundle is out of date, first on the Pi:  ~/circe_ws/laptop/make_laptop_bundle.sh
+
+
+2. START THE ROBOT (over SSH, from any Wi-Fi laptop)
+====================================================
+2a. Log in:
+       ssh circe-wifi
+
+2b. Is it already running? Launching a second copy makes both fight over the lidar,
+    motor controller and Teensy (the lidar then stops):
+       pgrep -af "ros2 launch"
+    Prints a "ros2 launch circe_bringup ..." line -> it is already up: skip to step 3.
+    Prints nothing -> go on.
+
+2c. Launch it DETACHED, so it keeps running if this SSH session drops. TYPE these lines
+    (pasting has turned "//" into "??" before, which breaks every node):
+       export CYCLONEDDS_URI=$HOME/circe_ws/pi/cyclonedds_wifi.xml
+       echo $CYCLONEDDS_URI
+         -> must print /home/devcom/circe_ws/pi/cyclonedds_wifi.xml
+       mkdir -p ~/circe_logs
+       setsid nohup ros2 launch circe_bringup circe_bringup.launch.py use_comm:=true \
+           > ~/circe_logs/bringup_$(date +%H%M%S).log 2>&1 < /dev/null &
+
+    use_comm:=true sends CirceSoft telemetry to the cable laptop (192.168.50.1). Leave
+    it out if nobody runs the dashboard.
+
+2d. Watch it start:
+       tail -f ~/circe_logs/bringup_*.log
+    Wait for "CIRCE IS UP" (about 40 s). Ctrl-C stops only the tail, NOT the robot.
+    "... NOT STARTED: the "X" gate timed out" -> see TROUBLESHOOTING.
+
+2e. You can close the SSH session now; the robot keeps running.
+
+
+3. RVIZ (each Wi-Fi laptop, local terminal)
+===========================================
+       CIRCE_WIFI=1 ~/circe_ws/laptop/view_robot.sh       full stack: map, scans, costmaps, plans
+       CIRCE_WIFI=1 ~/circe_ws/laptop/view_camera.sh      camera view instead
+    It prints "ROS over Wi-Fi: this laptop <addr> (<wlan>) -> Pi 10.104.132.133".
+    If the Pi's address changed:
+       CIRCE_WIFI=1 CIRCE_PI_IP=<Pi address> ~/circe_ws/laptop/view_robot.sh
+    Each Wi-Fi RViz gets its own copy of the data (about 5-12 Mb/s). If it lags: leave
+    Depth points off (default) and untick the global costmap.
+
+
+4. RQT ROBOT MONITOR (each Wi-Fi laptop, second terminal)
+=========================================================
+       CIRCE_WIFI=1 source ~/circe_ws/laptop/env.sh
+       ros2 run rqt_robot_monitor rqt_robot_monitor
+    Shows /diagnostics_agg (sensors, EKF, SLAM, Nav2, Pi health), updated once a second.
+    Same terminal, any other ros2 command also sees the Pi, e.g.  ros2 topic hz /scan
+
+
+5. CABLE LAPTOP (CirceSoft dashboard; Windows, macOS or Linux, no ROS needed)
+=============================================================================
+Plug the cable in, wait ~10 s (laptop gets 192.168.50.1), then:
+       cd ~/circe_ws/src/circe_comm/ground
+       python3 circesoft_comm.py               (Windows: py circesoft_comm.py)
+One-time setup (Python packages, Windows firewall rule for port 8000):
+LAPTOP_SETUP.txt step 3. Commands: CIRCESOFT_LAPTOP_SETUP.txt section C.
+
+
+6. STOP THE ROBOT
+=================
+       ssh circe-wifi
+       pkill -INT -f "ros2 launch circe_bringup"
+       pgrep -af "ros2 launch|sllidar|roverrobotics_driver|teensy_bridge"
+    Shutdown takes up to about 60 s. Repeat the pgrep until it prints nothing before
+    launching again.
+
+
+TROUBLESHOOTING
+===============
+Every node dies with "can't open configuration file file:??..."
+    -> CYCLONEDDS_URI was mangled by a paste. Open a new SSH session and TYPE step 2c.
+
+Lidar keeps dying ("operation time out"), or no /scan, or "the lidar gate timed out"
+    -> usually a second launch is or was running (step 2b). Stop everything (step 6),
+       then reset the lidar port and launch once:
+          sudo -n /usr/local/sbin/circe_usb_reset port lidar
+          sleep 5
+       Still failing: unplug the lidar USB, wait 5 s, plug it back in.
+
+"base" gate timed out
+    -> the motor controller is not on USB (e-stop pressed? motor battery flat?):
+          ls -l /dev/rover-control
+       CIRCESOFT_LAPTOP_SETUP.txt section D.
+
+env.sh: "does not answer ping"
+    -> the Pi's Wi-Fi address changed. On the Pi:  ip -br addr show wlan0
+       then add CIRCE_PI_IP=<that address> in front of CIRCE_WIFI=1.
+
+env.sh: "No route from this laptop to the Pi"
+    -> the laptop is not on Wi-Fi.
+
+env.sh: "is reached over Tailscale"
+    -> the laptop is on another network: use CIRCE_TAILSCALE=1 (Tailscale launch).
+
+RViz/rqt stay empty, but ping works
+    -> the robot was started without pi/cyclonedds_wifi.xml. Check on the Pi:
+          tr '\0' '\n' < /proc/$(pgrep -of "ros2 launch circe_bringup")/environ | grep CYCLONEDDS
+       must show .../pi/cyclonedds_wifi.xml. If not: stop (step 6) and redo step 2c.
+    -> pi/cyclonedds_wifi.xml lists eth0: it must not (see the comment in that file).
+       Remove the eth0 line, then stop (step 6) and redo step 2c.
+    -> laptop firewall (Ubuntu):  sudo ufw allow from <Pi address>
+    -> the Wi-Fi blocks device-to-device traffic: use Tailscale instead.
+
+"WARNING: no /scan from the Pi"
+    -> the robot is not up yet; RViz connects by itself once it is.
+
+Dashboard stays on "Waiting for telemetry"
+    -> CIRCESOFT_LAPTOP_SETUP.txt troubleshooting (cable laptop has 192.168.50.1?
+       firewall rule? robot started with use_comm:=true?).

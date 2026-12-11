@@ -1,0 +1,13 @@
+# Keeps the RPLidar A1 motor stopped while no driver uses it (see rplidar-motor-hold).
+# Started by 60-rplidar.rules when /dev/rplidar appears; stops when it is unplugged.
+# Install: pi/lidar_motor_hold.sh
+
+[Unit]
+Description=Keep the RPLidar A1 motor stopped while no driver uses it
+BindsTo=dev-rplidar.device
+After=dev-rplidar.device
+
+[Service]
+ExecStart=/usr/local/bin/rplidar-motor-hold /dev/rplidar
+Restart=on-failure
+RestartSec=2

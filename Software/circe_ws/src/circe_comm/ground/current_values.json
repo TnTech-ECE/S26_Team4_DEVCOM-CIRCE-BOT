@@ -1,0 +1,16 @@
+{
+    "X_ECI": 0.0,
+    "Y_ECI": 0.0,
+    "Z_ECI": 0.0,
+    "Vx_ECI": 0.0675501151752788,
+    "Vy_ECI": 0.0,
+    "Vz_ECI": 0.0,
+    "Heading": 0.0,
+    "cableRemaining_m": 0.0,
+    "percentBatteryRemaining": 0.0,
+    "errorCode": 1,
+    "cableDispenseStatus": false,
+    "cableDispenseCommand": false,
+    "SequenceNum": 725,
+    "isMoving": false
+}

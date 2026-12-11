@@ -14,7 +14,7 @@ enum MsgId : uint8_t {
   MSG_TEENSY_HEARTBEAT = 0x01,
   MSG_ULTRASONIC = 0x20,
   MSG_GPS_FIX = 0x30,
-  MSG_ESTOP = 0x40,
+  // 0x40 was MSG_ESTOP (retired 2026-12-03 with the firmware e-stop); don't reuse.
   MSG_SPOOL_STATUS = 0x41,
   MSG_BMS_STATUS = 0x50,
   MSG_BMS_CELLS = 0x51,
@@ -22,14 +22,16 @@ enum MsgId : uint8_t {
   MSG_PI_HEARTBEAT = 0x02,
   MSG_SPOOL_CMD = 0x10,
   MSG_ODOM_SPEED = 0x11,
-  MSG_ESTOP_RESET = 0x12,
+  // 0x12 was MSG_ESTOP_RESET (retired 2026-12-03); don't reuse.
+  MSG_SPOOL_TEST = 0x13,
+  MSG_SPOOL_SET_FULL = 0x14,  // no payload; cable count back to full (2026-11-26)
 };
 
 #pragma pack(push, 1)
 
 enum HeartbeatFlags : uint8_t {
   HB_PI_ALIVE = 1 << 0,
-  HB_ESTOP = 1 << 1,
+  // 1 << 1 was HB_ESTOP (retired 2026-12-03, always 0).
   HB_SPOOL_RUN = 1 << 2,
 };
 
@@ -45,22 +47,22 @@ struct TeensyHeartbeat {
   uint8_t flags;
 };
 
-struct EstopState {
-  uint8_t active;          // latched
-  uint8_t button_pressed;
-};
-
 enum SpoolFlags : uint8_t {
   SPOOL_RUN = 1 << 0,
   SPOOL_AT_RESERVE = 1 << 1,
   SPOOL_FULL = 1 << 2,
   SPOOL_SATURATED = 1 << 3,   // rover outrunning the drum
+  SPOOL_STALL = 1 << 4,       // drum fell behind/ahead of target; latched until SPOOL_CMD
+  SPOOL_TEST = 1 << 5,        // bench test move running
+  SPOOL_LAG = 1 << 6,         // drum falling behind (LAG_WARN_RAD); the Pi slows the rover (2026-12-03)
 };
 
 struct SpoolStatus {
   float cable_on_m;
   float radius_m;
   float target_rad_s;  // positive = paying out
+  float measured_rad_s;
+  int32_t encoder_counts;  // since boot, positive = paying out
   uint8_t flags;
 };
 
@@ -147,8 +149,7 @@ struct OdomSpeed {
 static_assert(sizeof(TeensyHeartbeat) == 26, "TeensyHeartbeat: '<IIIHHIBfB'");
 static_assert(sizeof(UltrasonicReading) == 6, "UltrasonicReading: '<BBHH'");
 static_assert(sizeof(GpsFix) == 33, "GpsFix: '<iiffffIHBBB'");
-static_assert(sizeof(EstopState) == 2, "EstopState: '<BB'");
-static_assert(sizeof(SpoolStatus) == 13, "SpoolStatus: '<fffB'");
+static_assert(sizeof(SpoolStatus) == 21, "SpoolStatus: '<ffffiB'");
 static_assert(sizeof(BmsStatus) == 23, "BmsStatus: '<BHhHHHHHbbbBBBBB'");
 static_assert(sizeof(BmsCells) == 50, "BmsCells: '<BB24H'");
 static_assert(sizeof(PiHeartbeat) == 4, "PiHeartbeat: '<I'");

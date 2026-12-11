@@ -36,3 +36,7 @@
 
     # 0 = every input (~200 Hz). Keep >= ~60 Hz for EKF heading integration.
     publish_rate_limit: 100.0  # Hz
+
+    # /imu/attitude: the same message at a lower rate, for terrain_node and
+    # scan_pitch_filter, which only read the latest roll/pitch (the EKF stays on /imu/data).
+    attitude_rate: 10.0      # Hz

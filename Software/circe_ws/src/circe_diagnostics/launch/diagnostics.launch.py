@@ -28,6 +28,8 @@ def generate_launch_description():
     imu_source = LaunchConfiguration('imu_source')
     use_perception = LaunchConfiguration('use_perception')
     use_sim_time = LaunchConfiguration('use_sim_time')
+    use_nav2 = LaunchConfiguration('use_nav2')
+    on_hardware = NotSubstitution(use_sim_time)
 
     # Same as circe_bringup.launch.py's imu_will_publish.
     imu_will_publish = AndSubstitution(
@@ -38,6 +40,11 @@ def generate_launch_description():
 
     # One entry per check in health_monitor.yaml; missing = always on.
     enabled = {
+        # USB devices: nothing to plug in under Gazebo.
+        'lidar_usb.enabled': AndSubstitution(use_lidar, on_hardware),
+        'camera_usb.enabled': AndSubstitution(use_camera, on_hardware),
+        'motor_usb.enabled': AndSubstitution(
+            NotSubstitution(LaunchConfiguration('bench_mode')), on_hardware),
         'lidar_raw.enabled': use_lidar,
         'lidar_masked.enabled': use_lidar,
         # scan_pitch_filter publishes /scan_filtered only in response to /scan.
@@ -46,8 +53,22 @@ def generate_launch_description():
         # The simulated camera has no raw IMU stream.
         'imu_raw.enabled': AndSubstitution(use_camera, LaunchConfiguration('camera_imu')),
         'imu_fused.enabled': imu_will_publish,
+        # Only imu_fusion publishes it: the D456 IMU on hardware (camera_imu).
+        'imu_attitude.enabled': AndSubstitution(
+            AndSubstitution(use_imu, use_camera),
+            AndSubstitution(LaunchConfiguration('camera_imu'),
+                            EqualsSubstitution(imu_source, 'd456'))),
         'odom_wheels.enabled': NotSubstitution(LaunchConfiguration('bench_mode')),
+        'ekf.enabled': NotSubstitution(LaunchConfiguration('bench_mode')),
+        'odom_tf.enabled': NotSubstitution(LaunchConfiguration('bench_mode')),
+        'map.enabled': LaunchConfiguration('use_slam'),
         'slam.enabled': LaunchConfiguration('use_slam'),
+        'nav2.enabled': use_nav2,
+        'nav2_controller.enabled': use_nav2,
+        'nav2_planner.enabled': use_nav2,
+        'nav2_local_costmap.enabled': use_nav2,
+        'nav2_global_costmap.enabled': use_nav2,
+        'teensy.enabled': LaunchConfiguration('use_teensy'),
         'host.enabled': LaunchConfiguration('monitor_host'),
     }
 
@@ -59,10 +80,15 @@ def generate_launch_description():
                               choices=['d456', 'bno055']),
         DeclareLaunchArgument('use_perception', default_value='true'),
         DeclareLaunchArgument('use_slam', default_value='true'),
+        DeclareLaunchArgument('use_nav2', default_value='true'),
+        DeclareLaunchArgument(
+            'use_teensy', default_value='false',
+            description='teensy_bridge.py is running: report the Teensy, e-stop, cable, '
+                        'battery, GPS and ultrasonic codes.'),
         DeclareLaunchArgument(
             'bench_mode', default_value='false',
             description='No rover attached (circe_bringup bench_mode): do not expect '
-                        '/odometry/wheels.'),
+                        '/odometry/wheels or /odometry/filtered.'),
         DeclareLaunchArgument(
             'camera_imu', default_value='true',
             description='The camera publishes its raw IMU on /camera/camera/imu. True '

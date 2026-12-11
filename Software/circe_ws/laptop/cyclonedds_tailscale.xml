@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- Laptop side of pi/cyclonedds_tailscale.xml: reach the Pi over Tailscale from any
+     network. Used by env.sh when CIRCE_TAILSCALE=1. The Pi must be launched with its
+     matching file, or it has no well-known ports to answer on.
+     100.71.190.66 is circe-desktop's Tailscale address (`tailscale ip -4` on the Pi).
+     No 10 MB buffer block here: it needs dds_buffers.sh's sysctl, which is Pi only. -->
+<CycloneDDS xmlns="https://cdds.io/config">
+  <Domain Id="any">
+    <General>
+      <Interfaces>
+        <NetworkInterface name="tailscale0" multicast="false"/>
+      </Interfaces>
+    </General>
+    <Discovery>
+      <Peers>
+        <Peer Address="100.71.190.66"/>
+      </Peers>
+      <ParticipantIndex>auto</ParticipantIndex>
+      <MaxAutoParticipantIndex>120</MaxAutoParticipantIndex>
+    </Discovery>
+  </Domain>
+</CycloneDDS>

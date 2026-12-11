@@ -1,0 +1,148 @@
+CIRCE: USB reset commands and how to see what is connected
+===========================================================
+Written 2026-11-13. For when a USB device (usually the motor controller) does not come back
+after the e-stop is pressed and released. No reboot and no bringup relaunch needed.
+
+Tried on hardware: the automatic controller reset after "HC died" (2026-11-23 23:12, back
+in 7 s) and a manual port reset (2026-11-28). The automatic port reset after error -62
+has not fired on hardware yet (no -62 since 2026-11-22). One-time setup: section 0.
+
+
+0. AUTOMATIC NOW (2026-11-22)
+-----------------------------
+After the one-time install below, you should not need section 1 for the e-stop case:
+
+     sudo ~/circe_ws/src/circe_bringup/scripts/install_usb_reset.sh   # reset tool + circe-usb-watch
+     sudo ~/circe_ws/pi/lidar_motor_hold.sh                           # lidar side
+
+circe-usb-watch (a root service) sees the motor controller come back stuck after the
+e-stop (kernel "error -62", or no /dev/rover-control 15 s after it appears) and resets
+that one USB port; a controller reset only if that fails, and never one the camera is on.
+The rover driver respawns onto the new port by itself. The lidar service restarts a lidar
+driver left on a vanished port and gives the motor back to it.
+
+     journalctl -u circe-usb-watch -f        # watch it work
+     cat /run/circe_usb_watch.status         # current state
+
+If it logs "giving up" (3 resets in 10 min did not help): press the e-stop, WAIT 10 s,
+release. That power cycle is what brought the motor controller back on 2026-11-22.
+
+
+1. THE NORMAL WAY (one command)
+-------------------------------
+Release the e-stop first (the motor controller must have power), then:
+
+     ros2 run circe_bringup usb_recover.py             # motor controller (default)
+     ros2 run circe_bringup usb_recover.py lidar       # or: teensy, camera
+
+It resets the stuck port (or the whole USB controller if that died), then waits until the
+driver publishes again, and restarts the rover or lidar driver if it stays silent.
+
+Other forms:
+     ros2 run circe_bringup usb_recover.py --status       # look only, change nothing
+     ros2 run circe_bringup usb_recover.py --controller   # force the bigger reset
+     ros2 run circe_bringup usb_recover.py --check-only   # skip USB, only check the topics
+     ros2 run circe_bringup usb_recover.py --dry-run      # show what it would write
+
+Afterwards: send the mission again from CirceSoft. Goals are cancelled on an e-stop and do
+not resume by themselves.
+
+
+2. WHICH DEVICE IS WHICH
+------------------------
+  Device              USB ID       Name in /dev         Real port behind it
+  ------------------  -----------  -------------------  -------------------
+  Motor controller    0483:5740    /dev/rover-control   /dev/ttyACM*
+  RPLidar A1          10c4:ea60    /dev/rplidar         /dev/ttyUSB*
+  Teensy              16c0:0483    /dev/teensy          /dev/ttyACM*
+  RealSense D456      8086:0b5c    (no serial port)     -
+
+The /dev/ttyACM0, ttyACM1 numbers change depending on plug-in order. Always use the
+/dev/rover-control, /dev/rplidar and /dev/teensy names; the udev rules keep them right.
+
+
+3. CHECK WHAT IS CONNECTED
+--------------------------
+Is the device on USB at all?
+     lsusb
+     lsusb | grep 0483:5740                # motor controller only
+
+Did its serial port appear, and which ttyACM/ttyUSB is it?
+     ls -l /dev/rover-control /dev/rplidar /dev/teensy
+
+   Example:  /dev/rover-control -> ttyACM1     (missing file = not connected or stuck)
+
+All serial ports, with the device each one belongs to:
+     ls -l /dev/serial/by-id/
+
+Which physical port and USB controller is each device on?
+     lsusb -t
+     /usr/local/sbin/circe_usb_reset status        # add sudo to also see dead controllers
+
+   Example status output:
+       rover   2-2  xhci-hcd.0  OK
+       lidar   2-1  xhci-hcd.0  OK
+       teensy  4-2  xhci-hcd.1  OK
+       camera  5-1  xhci-hcd.1  OK
+   "STUCK" = on USB but no serial port.  "not on USB" = no power, unplugged, or the
+   controller died.
+
+   The Pi 5 has two USB controllers. Each one serves one USB 2 port and one USB 3 port.
+   As plugged on 2026-11-07: rover + lidar on xhci-hcd.0, Teensy + camera on xhci-hcd.1.
+
+Details of one port:
+     udevadm info -q property -n /dev/rover-control | grep -E 'ID_VENDOR_ID|ID_MODEL_ID|ID_SERIAL|DEVPATH'
+
+What did the kernel say? (the two failures seen on 2026-11-07)
+     sudo dmesg | grep -E 'usb [0-9]-|xhci' | tail -20
+     sudo dmesg -w                                  # watch live while pressing the e-stop
+
+   "can't set config #1, error -62"      -> the port is stuck          -> port reset
+   "HC died" / "assume dead"             -> the USB controller is dead -> controller reset
+
+Is ROS getting data again?
+     ros2 topic hz /odometry/wheels     # motor controller, about 15 Hz
+     ros2 topic hz /scan_raw            # lidar, about 5.5 Hz
+     ros2 topic echo --once /teensy/connected
+   Run these one at a time: several at once slow Nav2 down on the Pi.
+
+
+4. THE RESET SCRIPT DIRECTLY (without ROS)
+------------------------------------------
+     sudo /usr/local/sbin/circe_usb_reset status
+     sudo /usr/local/sbin/circe_usb_reset auto rover          # picks the right reset
+     sudo /usr/local/sbin/circe_usb_reset port rover          # that one device only
+     sudo /usr/local/sbin/circe_usb_reset controller rover    # rover's whole controller
+     sudo /usr/local/sbin/circe_usb_reset controller xhci-hcd.0   # a controller by name
+     sudo /usr/local/sbin/circe_usb_reset --dry-run auto rover    # show only
+
+  Replace rover with lidar, teensy or camera.
+  Exit codes: 0 ok, 1 reset did not bring it back, 2 device not on USB, 3 bad usage.
+  A controller reset also drops the other device on that controller for a few seconds.
+
+
+5. BY HAND (what the script does)
+---------------------------------
+Port reset, one device (example: motor controller):
+     sudo usbreset 0483:5740
+
+  or, stronger (make the kernel drop and re-detect it):
+     P=$(dirname $(grep -l 5740 /sys/bus/usb/devices/*/idProduct))
+     echo 0 | sudo tee $P/authorized
+     sleep 1
+     echo 1 | sudo tee $P/authorized
+
+Controller reset (example: xhci-hcd.0, the rover + lidar side):
+     echo xhci-hcd.0 | sudo tee /sys/bus/platform/drivers/xhci-hcd/unbind
+     sleep 2
+     echo xhci-hcd.0 | sudo tee /sys/bus/platform/drivers/xhci-hcd/bind
+
+Then check with section 3. The rover driver (1 s) and lidar driver (2 s) are restarted by
+the bringup automatically; the Teensy bridge and camera reconnect on their own.
+
+
+6. IF NOTHING WORKS
+-------------------
+  - Is the e-stop released and the motor controller powered?
+  - Unplug and replug the USB cable at the Pi, then section 1 again.
+  - Last resort: reboot the Pi with everything plugged in (connects at boot were clean).

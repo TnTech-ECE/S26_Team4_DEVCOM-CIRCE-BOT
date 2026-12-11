@@ -1,0 +1,129 @@
+CIRCE: setting up a new laptop
+==============================
+What a laptop can do:
+  - CirceSoft dashboard (send missions, see telemetry): any Windows, macOS or Linux laptop.
+  - RViz (map, scans, costmaps, camera): Linux only, Ubuntu 24.04 + ROS 2 Jazzy.
+  - SSH into the Pi: any laptop (SSH_SETUP.txt).
+
+Everything comes from ONE file the Pi makes, circe_ws_laptop.tar.gz: the workspace source
+plus the CirceSoft message files, so no protoc and no git clone are needed.
+
+Do steps 1-3 while the laptop still has internet. After that the field needs none.
+
+
+STEP 1: install ROS 2 Jazzy (Linux RViz laptop only; skip for dashboard-only)
+-----------------------------------------------------------------------------
+Ubuntu 24.04. Follow docs.ros.org > Jazzy > Installation > Ubuntu (deb packages) and
+install ros-jazzy-desktop. Check:  ls /opt/ros/jazzy/setup.bash
+
+
+STEP 2: copy the workspace from the Pi
+--------------------------------------
+On the Pi (only after changing laptop/, src/circe_comm/ or the .rviz files; it is
+already there otherwise):
+     ~/circe_ws/laptop/make_laptop_bundle.sh
+
+On the laptop, cable plugged in (or use devcom@10.104.132.133 on Wi-Fi):
+  Linux/macOS:
+     scp devcom@192.168.50.2:circe_ws_laptop.tar.gz ~
+     rm -rf ~/circe_ws.old; [ -d ~/circe_ws ] && mv ~/circe_ws ~/circe_ws.old
+     tar -xzf ~/circe_ws_laptop.tar.gz -C ~
+  Windows (PowerShell):
+     scp devcom@192.168.50.2:circe_ws_laptop.tar.gz $HOME
+     tar -xzf $HOME\circe_ws_laptop.tar.gz -C $HOME
+
+You now have ~/circe_ws (Windows: C:\Users\<you>\circe_ws).
+Then install the SSH aliases: SSH_SETUP.txt step 2 (Linux:  ~/circe_ws/laptop/install_ssh_config.sh).
+
+
+STEP 3: one-time install
+------------------------
+Linux with ROS (RViz + dashboard):
+     ~/circe_ws/laptop/setup.sh
+  It asks for your sudo password. It installs:
+     - Cyclone DDS (the Pi uses it; without it the laptop never sees the Pi)
+     - the RViz plugins (IMU, Nav2), the camera/robot models and rqt robot monitor
+     - the dashboard's Python packages (python3-websockets, python3-protobuf)
+     - a larger network receive buffer, so big maps/costmaps are not dropped
+     - firewall openings for the cable, the Pi's Wi-Fi address and port 8000 if ufw is enabled
+  and builds the two robot-model packages. Re-run it after copying a newer workspace.
+
+Windows / macOS / Linux without ROS (dashboard only):
+     pip install websockets protobuf          (Windows: py -m pip install websockets protobuf)
+  Windows only, once, in an Administrator PowerShell (lets the rover reach the dashboard):
+     New-NetFirewallRule -DisplayName "CirceSoft 8000" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow -Profile Any
+
+Every laptop: leave the Ethernet port on automatic (DHCP). The Pi gives it 192.168.50.1.
+
+
+STEP 4: use it
+--------------
+Full run procedure (dashboard, robot start, RViz, e-stop): CIRCESOFT_LAPTOP_SETUP.txt.
+Short version, cable plugged in:
+
+  Dashboard:   cd ~/circe_ws/src/circe_comm/ground && python3 circesoft_comm.py
+  RViz:        CIRCE_CABLE=1 ~/circe_ws/laptop/view_robot.sh       (full stack)
+               CIRCE_CABLE=1 ~/circe_ws/laptop/view_camera.sh      (camera only)
+  ROS shell:   CIRCE_CABLE=1 source ~/circe_ws/laptop/env.sh
+               ros2 topic list           (any ros2 command now sees the Pi)
+
+RViz over Wi-Fi (laptops on the same Wi-Fi as the Pi, e.g. EagleNet). Full walk-through
+with the SSH launch, rqt robot monitor and troubleshooting: WIFI_RVIZ_SETUP.txt
+  The Pi's normal ROS settings are cable only, so start the robot with the Wi-Fi file.
+  ROS is then on Wi-Fi only: RViz on the cable shows nothing (the CirceSoft dashboard on
+  the cable still works):
+     Pi:      CYCLONEDDS_URI=file://$HOME/circe_ws/pi/cyclonedds_wifi.xml \
+                ros2 launch circe_bringup circe_bringup.launch.py <usual args>
+     Wi-Fi laptops: CIRCE_WIFI=1 ~/circe_ws/laptop/view_robot.sh      (or view_camera.sh)
+  Diagnostics (rqt robot monitor), any Wi-Fi laptop, second terminal:
+     CIRCE_WIFI=1 source ~/circe_ws/laptop/env.sh
+     ros2 run rqt_robot_monitor rqt_robot_monitor
+  (On the cable with the normal launch: the same two lines with CIRCE_CABLE=1.)
+  The Pi's Wi-Fi address is assumed to be 10.104.132.133. If it changed
+  (on the Pi:  ip -br addr show wlan0), put CIRCE_PI_IP=<new address> before CIRCE_WIFI=1.
+  Each Wi-Fi RViz gets its own copy of the data (~5-12 Mb/s). If it lags, leave Depth
+  points off and untick the global costmap on the Wi-Fi laptops.
+  Different networks: use Tailscale instead (CIRCESOFT_LAPTOP_SETUP.txt section F).
+
+
+What the laptop/ files are
+--------------------------
+  setup.sh               step 3 (Linux with ROS)
+  env.sh                 ROS settings matching the Pi; sourced by the view_*.sh scripts.
+                         CIRCE_CABLE=1 = use the cable only, even with Wi-Fi up. It refuses
+                         to start if the laptop has no 192.168.50.1 yet.
+                         CIRCE_WIFI=1 = same Wi-Fi as the Pi (CIRCE_PI_IP=... if it moved).
+                         CIRCE_TAILSCALE=1 = over Tailscale, from any network.
+  cyclonedds_cable.xml   the cable DDS settings env.sh uses
+  cyclonedds_wifi.xml    the Wi-Fi DDS settings (env.sh fills in the two addresses)
+  cyclonedds_tailscale.xml  the Tailscale DDS settings
+  view_robot.sh          RViz, full stack (map, scans, costmaps, plans, goal tool)
+  view_camera.sh         RViz, camera view
+  ssh_config             the SSH aliases (circe, circe-wifi)
+  install_ssh_config.sh  puts them in ~/.ssh/config (Linux/macOS)
+  make_laptop_bundle.sh  run ON THE PI: makes circe_ws_laptop.tar.gz
+
+
+TROUBLESHOOTING
+---------------
+setup.sh: "ROS 2 Jazzy is not installed"       -> step 1
+setup.sh: apt "404 Not Found"                   -> no internet, or the clock is wrong; fix and re-run
+env.sh / view_*.sh: "is not built yet"          -> run setup.sh (step 3)
+env.sh: "does not have 192.168.50.1 yet"        -> cable not in, or Ethernet not on DHCP
+                                                   (SSH_SETUP.txt troubleshooting, "Cable")
+view_robot.sh: "WARNING: no /scan from the Pi"  -> the robot is not started yet, or still
+                                                   starting; RViz connects once it is up
+CIRCE_WIFI=1: "does not answer ping"            -> the Pi's Wi-Fi address changed: on the Pi
+                                                   ip -br addr show wlan0, then CIRCE_PI_IP=...
+CIRCE_WIFI=1: RViz stays empty, ping works      -> the Pi was started without
+                                                   pi/cyclonedds_wifi.xml; or the laptop firewall
+                                                   (sudo ufw allow from <Pi address>); or the
+                                                   Wi-Fi blocks device-to-device traffic: use
+                                                   CIRCE_TAILSCALE=1
+RViz opens but the robot model is white/missing -> setup.sh's colcon build failed; re-run it
+                                                   and read the error
+Dashboard: "No module named CirceBot2CirceSoft_pb2" or "No module named circe_comm"
+                                                -> the workspace was not copied from the
+                                                   bundle (step 2). Copy it again.
+Dashboard: protobuf "runtime_version" / "gencode" error
+                                                -> pip install --upgrade protobuf

@@ -67,6 +67,9 @@ class ImuFusion(Node):
         # Re-seed from the accelerometer after a gap longer than this.
         self.declare_parameter('max_dt', 0.1)              # s
         self.declare_parameter('publish_rate_limit', 0.0)  # Hz, 0 = every message
+        # Same message on attitude_out at a lower rate, for nodes that only read the
+        # latest roll/pitch (terrain_node, scan_pitch_filter). 0 = don't publish.
+        self.declare_parameter('attitude_rate', 0.0)       # Hz
 
         g = lambda n: self.get_parameter(n).value          # noqa: E731
         self.target = g('target_frame')
@@ -83,6 +86,8 @@ class ImuFusion(Node):
         self.max_dt = float(g('max_dt'))
         rate = float(g('publish_rate_limit'))
         self.min_period = 1.0 / rate if rate > 0.0 else 0.0
+        rate = float(g('attitude_rate'))
+        self.att_period = 1.0 / rate if rate > 0.0 else 0.0
 
         self.rot = None            # target_frame <- message frame, cached once
         self.src_frame = None
@@ -93,6 +98,7 @@ class ImuFusion(Node):
         self.last_t = None
         self.still_since = None
         self.next_pub = None       # publish_rate_limit schedule; see _publish
+        self.next_att = None       # attitude_rate schedule
         self.seeded = False
         self.odom_still = None      # None = no odometry seen recently
         self.odom_stamp = None
@@ -104,6 +110,8 @@ class ImuFusion(Node):
         self.tf_listener = TransformListener(self.tf_buffer, self)
 
         self.pub = self.create_publisher(Imu, 'imu_out', qos_profile_sensor_data)
+        self.att_pub = (self.create_publisher(Imu, 'attitude_out', qos_profile_sensor_data)
+                        if self.att_period > 0.0 else None)
         self.create_subscription(Imu, 'imu_in', self.on_imu, qos_profile_sensor_data)
 
         topic = g('odom_topic')
@@ -138,6 +146,11 @@ class ImuFusion(Node):
         self.rot = _quat_to_rot(q.x, q.y, q.z, q.w)
         self.src_frame = frame
         self._warned_tf = False
+        # Done with TF: the listener was decoding every /tf message (~95 Hz) in Python
+        # for nothing. Static transforms already received stay in the buffer.
+        if self.tf_listener is not None:
+            self.tf_listener.unregister()
+            self.tf_listener = None
         self.get_logger().info(
             'imu_fusion: locked rotation %s -> %s' % (frame, self.target))
         return self.rot
@@ -284,6 +297,13 @@ class ImuFusion(Node):
         out.angular_velocity_covariance = list(src.angular_velocity_covariance)
         out.linear_acceleration_covariance = list(src.linear_acceleration_covariance)
         self.pub.publish(out)
+
+        # Subscribers of imu_out took a Python callback per message (~0.6 ms each) just
+        # to keep the latest roll/pitch; they read this one instead.
+        if self.att_pub is not None and (self.next_att is None or t >= self.next_att):
+            on_schedule = self.next_att is not None and t - self.next_att < self.att_period
+            self.next_att = (self.next_att if on_schedule else t) + self.att_period
+            self.att_pub.publish(out)
 
 
 def _wrap(a):

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""slam_toolbox (async) on /scan_filtered; owns map -> odom.
+"""slam_toolbox (async) on /scan_slam (scan_gate: /scan_filtered with enough returns); owns map -> odom.
 
     ros2 launch circe_nav slam.launch.py [use_rviz:=true]
 
@@ -97,6 +97,26 @@ def generate_launch_description():
             'use_lifecycle_manager', default_value='false',
             description='Let an external nav2 lifecycle manager drive the node '
                         'instead of the autostart events here.'),
+
+        DeclareLaunchArgument(
+            'slam_min_beams', default_value='30',
+            description='scan_gate: scans with fewer lidar returns (within 10 m) reach '
+                        'SLAM blanked, so it holds map -> odom (odometry only) instead of '
+                        'drifting on a few points. 0 passes every scan.'),
+
+        # /scan_filtered -> /scan_slam; mapper_params_circe.yaml reads /scan_slam.
+        Node(
+            package='circe_nav',
+            executable='scan_gate.py',
+            name='scan_gate',
+            output='screen',
+            parameters=[{
+                'use_sim_time': LaunchConfiguration('use_sim_time'),
+                'min_beams': LaunchConfiguration('slam_min_beams'),
+            }],
+            respawn=True,
+            respawn_delay=1.0,
+        ),
 
         slam,
         # Register the activate handler before configuring, or the transition can be missed.

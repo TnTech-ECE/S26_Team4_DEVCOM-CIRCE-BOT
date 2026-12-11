@@ -13,13 +13,29 @@
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
+  <!-- circe_terrain_layer (costmap plugin for /terrain/grid). -->
+  <depend>rclcpp</depend>
+  <depend>nav2_costmap_2d</depend>
+  <depend>nav_msgs</depend>
+  <depend>pluginlib</depend>
+  <depend>tf2</depend>
+  <depend>tf2_ros</depend>
+  <depend>std_srvs</depend>
+
   <exec_depend>robot_localization</exec_depend>
 
   <exec_depend>slam_toolbox</exec_depend>
   <!-- Makes RViz's Nav2 panel show localization as active. -->
   <exec_depend>nav2_lifecycle_manager</exec_depend>
 
-  <exec_depend>nav2_bringup</exec_depend>
+  <!-- Launched directly by navigation.launch.py (not via nav2_bringup). -->
+  <exec_depend>nav2_controller</exec_depend>
+  <exec_depend>nav2_smoother</exec_depend>
+  <exec_depend>nav2_planner</exec_depend>
+  <exec_depend>nav2_behaviors</exec_depend>
+  <exec_depend>nav2_bt_navigator</exec_depend>
+  <exec_depend>nav2_velocity_smoother</exec_depend>
+  <exec_depend>nav2_collision_monitor</exec_depend>
   <exec_depend>nav2_map_server</exec_depend>
 
   <exec_depend>rviz2</exec_depend>
@@ -28,7 +44,15 @@
   <exec_depend>rclpy</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>nav2_msgs</exec_depend>
+  <!-- cable_mission.py: /spool/cmd, /spool/status and Nav2 action status (nav_msgs above). -->
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>circe_msgs</exec_depend>
+  <exec_depend>action_msgs</exec_depend>
   <exec_depend>tf2_ros_py</exec_depend>
+  <!-- odom_watchdog.py: /diagnostics (nav_msgs, action_msgs, geometry_msgs listed above). -->
+  <exec_depend>diagnostic_updater</exec_depend>
+  <!-- odom_watchdog.py dead-feedback checks: /imu/data (std_msgs, std_srvs above). -->
+  <exec_depend>sensor_msgs</exec_depend>
 
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>

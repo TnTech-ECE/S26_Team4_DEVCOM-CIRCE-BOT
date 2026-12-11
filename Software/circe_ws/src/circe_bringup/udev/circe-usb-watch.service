@@ -1,0 +1,18 @@
+# /etc/systemd/system/circe-usb-watch.service
+# Un-sticks the motor controller's USB by itself after an e-stop (see circe_usb_watch).
+# Install: sudo ~/circe_ws/src/circe_bringup/scripts/install_usb_reset.sh
+#   journalctl -u circe-usb-watch -f        # what it does
+#   cat /run/circe_usb_watch.status         # current state
+#   sudo systemctl disable --now circe-usb-watch    # turn it off
+
+[Unit]
+Description=CIRCE: reset the motor controller's USB when it comes back stuck after an e-stop
+After=systemd-udevd.service
+
+[Service]
+ExecStart=/usr/local/sbin/circe_usb_watch
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,4 +1,5 @@
-# CIRCE diagnostics tree (diagnostic_aggregator): Sensors, Localization, Navigation, Computer.
+# CIRCE diagnostics tree (diagnostic_aggregator): Sensors, Localization, Navigation, Teensy,
+# Battery, Computer.
 # num_items: 0 keeps an empty group (e.g. use_nav2:=false) from reading STALE/ERROR.
 
 /**:
@@ -29,10 +30,10 @@
           find_and_remove_prefix: ['circe_health_monitor: IMU']
           num_items: 0
           timeout: 5.0
-        odometry:
+        motor:
           type: diagnostic_aggregator/GenericAnalyzer
-          path: Odometry
-          find_and_remove_prefix: ['circe_health_monitor: Odometry']
+          path: Motor
+          find_and_remove_prefix: ['circe_health_monitor: Motor']
           num_items: 0
           timeout: 5.0
 
@@ -43,7 +44,7 @@
         ekf:
           type: diagnostic_aggregator/GenericAnalyzer
           path: EKF
-          find_and_remove_prefix: ['ekf_filter_node']
+          find_and_remove_prefix: ['ekf_filter_node', 'circe_health_monitor: EKF', 'odom_watchdog']
           num_items: 0
           timeout: 5.0
         slam:
@@ -56,7 +57,24 @@
     navigation:
       type: diagnostic_aggregator/GenericAnalyzer
       path: Navigation
-      find_and_remove_prefix: ['lifecycle_manager_navigation']
+      find_and_remove_prefix: ['lifecycle_manager_navigation', 'circe_health_monitor: Navigation']
+      num_items: 0
+      timeout: 5.0
+
+    teensy:
+      type: diagnostic_aggregator/GenericAnalyzer
+      path: Teensy
+      find_and_remove_prefix: ['circe_health_monitor: Teensy']
+      num_items: 0
+      timeout: 5.0
+
+    # Two items per BMS pack: "<pack>" (charge, voltage, current draw, power, every cell) and
+    # "<pack> cells" (the cell voltages on one line). The data comes through the Teensy, so it
+    # is empty unless use_teensy:=true.
+    battery:
+      type: diagnostic_aggregator/GenericAnalyzer
+      path: Battery
+      find_and_remove_prefix: ['circe_health_monitor: Battery']
       num_items: 0
       timeout: 5.0
 

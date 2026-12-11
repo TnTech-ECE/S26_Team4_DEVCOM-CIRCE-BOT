@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Teensy USB bridge on its own (not yet part of circe_bringup)."""
+"""Teensy USB bridge. Also included by circe_bringup.launch.py (use_teensy:=true)."""
 
 from pathlib import Path
 

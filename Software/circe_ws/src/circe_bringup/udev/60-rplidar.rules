@@ -2,4 +2,12 @@
 # another CP2102 device is ever attached.
 # Install: sudo cp 6*.rules /etc/udev/rules.d/ && sudo udevadm control --reload-rules && sudo udevadm trigger
 
-KERNEL=="ttyUSB*", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", MODE:="0777", SYMLINK+="rplidar"
+# Motor off until a driver wants it. The A1's motor follows the adapter's DTR line
+# (asserted = stop). An unopened port leaves DTR de-asserted, and the cp210x driver
+# disables the UART on the last close, releasing DTR -- so the motor spun from boot and
+# after every driver exit (holding DTR through a close with stty -hupcl doesn't survive
+# that). rplidar-motor-hold.service keeps the port open with DTR asserted; sllidar_node
+# opens it alongside, spins the motor, and stops it again on shutdown.
+# ID_MM_DEVICE_IGNORE: ModemManager probes new serial ports (open + close).
+# Install all three files: pi/lidar_motor_hold.sh
+KERNEL=="ttyUSB*", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", MODE:="0777", SYMLINK+="rplidar", ENV{ID_MM_DEVICE_IGNORE}="1", TAG+="systemd", ENV{SYSTEMD_WANTS}+="rplidar-motor-hold.service"

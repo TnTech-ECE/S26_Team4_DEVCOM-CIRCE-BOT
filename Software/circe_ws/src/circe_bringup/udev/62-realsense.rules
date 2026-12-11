@@ -9,3 +9,9 @@ SUBSYSTEM=="video4linux", ATTRS{idVendor}=="8086", MODE:="0666", GROUP:="video"
 # HID/iio nodes for the IMU; without these /camera/camera/imu stays silent.
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="8086", MODE:="0666", GROUP:="plugdev"
 KERNEL=="iio*", ATTRS{idVendor}=="8086", MODE:="0666", GROUP:="plugdev"
+
+# librealsense also writes the iio sysfs files (scan_elements/*_en, buffer/enable), which
+# are root-only. Without this the IMU open fails, the driver resets the camera, and it
+# drops off USB every few seconds with -71 errors -- it looks like a bad cable.
+SUBSYSTEM=="iio", ATTRS{idVendor}=="8086", RUN+="/bin/sh -c 'chmod -R a+rwX /sys%p'"
+DRIVER=="hid_sensor*", ATTRS{idVendor}=="8086", RUN+="/bin/sh -c 'chmod -R a+rwX /sys%p'"

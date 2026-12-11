@@ -1,5 +1,5 @@
 CIRCE TEENSY I/O BOARD - STATUS REPORT
-Written: 2026-10-23    Last updated: 2026-10-24 21:53 CDT (see section 0)
+Written: 2026-10-23    Last updated: 2026-12-03 02:12 CST (see section 0)
 Scope: Teensy 4.0 firmware + Pi bridge node (circe_teensy package).
        The JK BMS is excluded from the percentages and tracked separately, but BMS
        changes still change the Teensy <-> Pi message format, so they are logged here.
@@ -25,6 +25,669 @@ fine. The rule is that every commit message has a "Prompted-by: <name>" line for
 person who actually did the work, and the same name goes in the "Who:" line here. For
 now, everyone works from this one clone, one person at a time.
 
+------------------------------------------------------------------------------------------
+[2026-12-03 02:12 CST]
+  Who:          unknown (on the Pi, with Claude Code; user away)
+  Done:         spool.cpp: KI 5.0 -> 2.0 (user: drum paid out faster than the rover);
+                TRACK_LIMIT_RAD 1.0 -> 2.0; new lag warning at LAG_WARN_RAD 0.5 (clears < 0.25):
+                SPOOL_LAG flag (protocol.h bit 6, SpoolStatus.lagging in circe_msgs, bridge
+                SPOOL_FLAGS 'lagging'); while lagging the reference may only slow down, not speed
+                up. cable_mission (circe_nav) now stops the rover on lag/stall via Nav2
+                /speed_limit, resumes at 0.08 m/s, ramps up to the drum speed that kept up, and
+                aborts if the drum lags 6 times at crawl or doesn't catch up in 6 s. Tested in
+                spool_sim (new max_drum_rad_s param, /spool/cable_remaining now published) on
+                nav2_bench. Built + FLASHED 02:08; bridge smoke test OK. Not committed.
+  State:        Hardware spool still blocked by the HCT245 fault.
+  Pick up here: After the HCT245 fix: /spool/test, then a slow drive watching /spool/status
+                lagging and cable_mission's "drum LAGGING" log lines.
+
+------------------------------------------------------------------------------------------
+[2026-12-03 01:48 CST]
+  Who:          unknown (on the Pi, with Claude Code; user asked for it and was away)
+  Done:         Firmware e-stop REMOVED (it was already bypassed with estop_bypass()). Deleted
+                src/estop.cpp + include/estop.h; main.cpp, heartbeat.cpp and spool.cpp no longer
+                call estop_*; spool goes limp only on a stall. protocol.h: MSG_ESTOP 0x40,
+                MSG_ESTOP_RESET 0x12, HB_ESTOP bit 1 and EstopState retired (IDs kept unused).
+                teensy_bridge.py: no ESTOP frame, no /teensy/estop, no /soft_estop/trigger
+                forwarding or /soft_estop/reset subscription (yaml keys removed). The e-stop is
+                now /odom_watchdog/estop (button cuts motor controller -> wheel odometry stops):
+                cable_mission, circe_comm (estop_active) and health_monitor ("EKF e-stop")
+                read it. circe_gazebo spool_sim: /spool_sim/estop removed. Built + FLASHED
+                (env teensy40, ~01:40). Not committed. Backup of all touched files:
+                ~/backups/pre-estop-nav-fix-20261203/files.tar.gz.
+  State:        Rover firmware with STALL_CHECK on, no e-stop. Stepper HCT245 hardware fault
+                reported by the user (spool won't turn; not addressed). BMS NO_DATA still open
+                (likely hardware).
+  Pick up here: Replace the HCT245, then bench-test the spool (it stalled on every arm on 12-02).
+
+------------------------------------------------------------------------------------------
+[2026-12-02 19:41 CST]
+  Who:          unknown (on the Pi, with Claude Code)
+  Done:         User found the Teensy board's 3.3 V rail disconnected and reconnected it (likely
+                cause of encoder 0 counts + both BMS NO_DATA since 11-29). On the user's request
+                src/spool.cpp STALL_CHECK set back to true (restored from
+                ~/backups/spool-pre-nostall-20261202.cpp; only that block differed). Built +
+                flashed (env teensy40), /dev/teensy back. Not committed.
+  State:        Firmware = rover build with stall check ON. Bench test of spool + sensors over
+                Wi-Fi (bridge + diagnostics + rqt_robot_monitor) about to start.
+  Pick up here: Confirm encoder counts move by hand, both BMSs report, ultrasonics publish.
+                If the encoder is still dead every arm will stall within ~0.6 s.
+
+------------------------------------------------------------------------------------------
+[2026-12-02 18:15 CST]
+  Who:          unknown (on the Pi, with Claude Code)
+  Done:         User: spool stalling during runs, BMSs report no data. src/spool.cpp
+                STALL_CHECK true -> false (user's request): no stall trips; the angle error is
+                clamped at +-TRACK_LIMIT_RAD. Built + flashed (env teensy40); bridge check OK.
+                Bag 0030 (18:00): every arm tripped a stall within ~0.6 s (cable_mission gave up
+                after 4, twice). measured_rad_s = 0 and encoder_counts = 0 for the WHOLE bag, so
+                the trips come from the encoder seeing no motion. Both BMSs NO_DATA with
+                bad_frames=0 (no bytes at all). Last good BMS + moving encoder:
+                teensy_rx_20261129_214216.txt, 22:21; firmware unchanged since 11-26, so
+                encoder + both BMSs went silent together -> look for a shared supply/ground/connector.
+                With no stall check and a dead encoder the PI correction sits at +MAX_CORRECTION
+                (2 rad/s drum on top of the target), and cable_on_m will not count down.
+  State:        Flashed. Committed: NO. Backup ~/backups/spool-pre-nostall-20261202.cpp
+  Pick up here: Did the drum turn in the run? Check encoder + BMS power/ground on the I/O board.
+                Set STALL_CHECK back to true once the encoder counts again.
+------------------------------------------------------------------------------------------
+[2026-11-28 18:14 CST]
+  Who:          unknown (on the Pi, with Claude Code)
+  Done:         Spool slower than the rover (user report). Bags 0008-0010 (11-25): target =
+                1.03 x rover speed and the motor tracked it within 1-2 %, but the drum paid out
+                ~0.5x: firmware GEAR_RATIO was 1.0 on the 2:1 drive, and the encoder is on the
+                motor, so the PI loop could not see it. Already fixed 11-26 (GEAR 4, flashed);
+                no spool run since. teensy_bridge.py: new spool_payout_gain 1.07 / spool_windin_gain
+                0.92 on ODOM_SPEED -> cable 1.10x rover speed out, 0.95x in (yaml).
+  State:        Pi side only, nothing to build or flash. Committed: NO. Not tested on the rover.
+  Pick up here: Lab: drive 5 m straight with the spool armed, measure the cable paid out
+                (expect ~5.5 m); if the 4:1 still skips teeth on reel-back, that's mechanical.
+------------------------------------------------------------------------------------------
+[2026-11-28 17:17 CST]
+  Who:          unknown (on the Pi, with Claude Code)
+  Done:         Ultrasonics into Nav2 (Pi side only, no firmware change, no flash).
+                teensy_bridge.py: /ultrasonic/sensor_N now carries a moving average of the OK
+                readings (0.9 new + 0.1 previous; restarts on out-of-range/silent or a 0.5 s
+                gap); raw readings on /ultrasonic/sensor_N/raw; obstacle points for the
+                costmaps on /ultrasonic/sensor_N/points (arc of 5 points over 0.35 rad after 2
+                OK readings in a row, empty otherwise and after 0.6 s of silence). Params in
+                config/teensy_bridge.yaml; package.xml + sensor_msgs_py. sensor_0 = Serial5 =
+                top sensor (above the camera), sensor_1 = Serial4 = bottom (chassis top).
+                Elsewhere: static TFs in circe_bringup.launch.py (ULTRASONIC_MOUNTS, x 0.20 not
+                measured), ultrasonic_layer in both costmaps (nav2_params.yaml), Range displays
+                in nav2_view.rviz. Tested with fake frames and a standalone costmap; NOT tested
+                with the sensors powered (they were off).
+  State:        Not flashed (not needed). Symlink install, nothing to rebuild. Committed: NO.
+  Pick up here: Power the sensors in the lab; check /ultrasonic/sensor_N/points in RViz
+                against a box at 0.5/1.0/1.5 m and over open floor (ground echoes); measure
+                the sensors' x from the front axle and fix ULTRASONIC_MOUNTS.
+------------------------------------------------------------------------------------------
+[2026-11-26 17:50 CST]
+  Who:          unknown (on the Pi, with Claude Code)
+  Done:         New command /spool/full (std_msgs/Bool, true): cable count back to 100 m.
+                protocol.h MSG_SPOOL_SET_FULL = 0x14 (no payload); spool.cpp accepts it only
+                while disarmed, still and no /spool/test; teensy_bridge.py subscribes, warns if
+                armed, says "already reads full", confirms from SPOOL_STATUS or warns after 1.5 s;
+                spool_sim.cpp subscribes too. Flashed; circe_teensy + circe_gazebo rebuilt.
+                Tested on the Teensy: accepted when disarmed, armed warning shown. Refusal with
+                a partly paid-out count not tested (needs the drum to turn).
+                User report: on reel-back the 4:1 GEAR SKIPS TEETH (not missed steps).
+  State:        Flashed. Committed: NO. Backups ~/backups/*-pre-spoolfull-20261126.*
+  Pick up here: Gear skipping on wind-in (mechanical; see the questions to the user).
+
+------------------------------------------------------------------------------------------
+[2026-11-26 17:32 CST]
+  Who:          unknown (on the Pi, with Claude Code)
+  Done:         User swapped the drive to 4:1 (2:1 skipped teeth and stalled the spool).
+                src/spool.cpp GEAR_RATIO 2 -> 4, REF_ACCEL 12 -> 7 drum rad/s^2 (3565 steps/s^2),
+                MAX_SPOOL_RAD_S kept 15.7 (= 600 motor rpm, 8000 steps/s; user's choice).
+                src/stepper.cpp TICK_HZ 50 kHz -> 100 kHz (PUL high 10 us). spool_sim.yaml
+                gear_ratio 4.0. Flashed; bridge check OK (spool 5 Hz, full, both BMSs).
+                No "set full" command (user declined): wind in until full, or replug the USB.
+                Backups: ~/backups/spool-pre-gear4-20261126.cpp, stepper-pre-100khz-20261126.cpp
+  State:        Rover firmware flashed. Committed: NO.
+  Pick up here: Load test at 4:1: motor rpm at full = 456 x linear.x (0.715 m/s = 326 rpm).
+
+------------------------------------------------------------------------------------------
+[2026-11-26 17:03 CST]
+  Who:          unknown (on the Pi, with Claude Code)
+  Done:         User chose to load-test under the ROS stack instead of the diag. src/spool.cpp:
+                GEAR_RATIO 1.0 -> 2.0 (2:1 motor:drum), CABLE_DIAMETER_M 0.006 -> 0.0056 (fits
+                the measured 178 mm full spool), REF_ACCEL 20 -> 12 drum rad/s^2 (motor ramp
+                under stepper ACCEL). circe_gazebo spool_sim.yaml gear_ratio 2.0 (sim not
+                rebuilt). Rover firmware flashed (env teensy40). Bridge check: radius 86.2 mm at
+                full, /spool/status 5 Hz, bms_0 15.91 V 82%, bms_1 15.08 V 55%.
+                Backup: ~/backups/spool-pre-gear2-20261126.cpp.
+  State:        Rover firmware on the Teensy. Committed: NO. The diag (ENDURANCE mode) stays in
+                src/diag for later. Speed is set by publishing /odometry/filtered by hand
+                (no EKF running): 0.715 m/s = 163 motor rpm at full; it reaches the 3 m reserve
+                after ~2 min at 0.76 m/s, then wind back with a negative speed.
+  Pick up here: Load test results. Never publish /odometry/filtered by hand while the EKF runs.
+
+------------------------------------------------------------------------------------------
+[2026-11-26 16:53 CST]
+  Who:          unknown (on the Pi, with Claude Code)
+  Done:         Stepper endurance test set up. User: 2:1 gear (motor:drum), TB6600 800
+                pulses/rev, spool 178 mm full / 76 mm empty; test on the FULL spool at 0.76 m/s
+                = 163 motor rpm (2175 steps/s). src/diag/spool_diag.cpp: new ENDURANCE mode
+                (e / e<rpm> / k = tick 50<->100 kHz / d / s), same DDS as stepper.cpp, 1 s "END,"
+                lines, auto-release if encoder < 80% of commanded for 2 s. Boot mode now ALL_LOW
+                (motionless). New scripts/spool_endurance_log.py (CSV in ~/circe_logs).
+                Flashed env spool_diag. Backup: ~/backups/spool_diag-pre-endurance-20261126.cpp
+  State:        !! DIAGNOSTIC on the Teensy !! Rover firmware NOT flashed. Committed: NO.
+                Rover spool.cpp still has GEAR_RATIO 1.0 (wrong for the 2:1 gear) - fix approved
+                for after the test (GEAR 2, cable 5.6 mm so full = 178 mm, REF_ACCEL lowered).
+  Pick up here: Run the test (python3 scripts/spool_endurance_log.py, then e). Afterwards make
+                the gear fix and `pio run -t upload` for the rover firmware.
+
+------------------------------------------------------------------------------------------
+[2026-11-25 04:39 CST]
+  Who:          unknown (on the Pi, with Claude Code)
+  Done:         CORRECTION to the 02:15 block: the user confirmed reeling OUT is the NEGATIVE
+                raw direction (as found 11-21). src/spool.cpp M1_DIR_SIGN back to -1 (ENC_SIGN
+                +1). STALL_CHECK stays true. Built + flashed (env teensy40) onto 15093350.
+                The bridge/cable_mission convention is unchanged: + ODOM_SPEED = pay out.
+  State:        Flashed. Committed: NO.
+  Pick up here: Before arming: bridge + /spool/test. The first move must PAY OUT and the bridge
+                should log "Spool test done: encoder went +4000..." (about).
+
+------------------------------------------------------------------------------------------
+[2026-11-25 02:15 CST]
+  Who:          unknown (on the Pi, with Claude Code)
+  Done:         User: stepper fixed; a POSITIVE speed reels cable OUT. src/spool.cpp
+                M1_DIR_SIGN -1 -> +1 (ENC_SIGN follows, now -1). STALL_CHECK back to true
+                for the field. Built + flashed (env teensy40, rover build) onto 15093350.
+  State:        Flashed. Committed: NO. Encoder sense NOT yet verified with the new sign.
+  Pick up here: Before arming in the field: bridge + /spool/test. The first move must PAY
+                OUT and the bridge must log "Spool test done: encoder went +4000..." (about).
+                If it logs the ENC_PER_STEP_SIGN error, flip ENC_PER_STEP_SIGN in spool.cpp.
+
+------------------------------------------------------------------------------------------
+[2026-11-24 23:15 CST]
+  Who:          unknown (on the Pi, with Claude Code)
+  Done:         Rover firmware reflashed (the spool_diag had been left on; the bridge saw
+                only BAD_OVERFLOW). Encoder now counts by hand (8047 counts; A-B short fixed).
+                Commanded 2.27 rad/s: encoder unchanged for 0.6 s -> stall: the motor does not
+                turn, unloaded. At the user's request, src/spool.cpp STALL_CHECK = false: no
+                stall trips; angle error clamped to +-TRACK_LIMIT_RAD (no PI windup). Flashed.
+  State:        Flashed. Committed: NO. !! Set STALL_CHECK back to true before the field !!
+  Pick up here: Motor still not turning: holding torque test, PUL+/PUL- voltage at the
+                TB6600 (old Teensy outputs only reached 2.2 V), 74HCT245 5 V, TB6600 supply.
+
+------------------------------------------------------------------------------------------
+[2026-11-24 18:03 CST]
+  Who:          unknown (on the Pi, with Claude Code)
+  Done:         Rover firmware (env teensy40, src/main.cpp = rover field build) flashed onto
+                the NEW Teensy (15093350). Bridge check: connected, heartbeat 1 Hz,
+                /spool/status 5 Hz (run false, stall false, full true), all Teensy topics up.
+  State:        NEW Teensy, rover firmware. Bridge stopped. Committed: NO.
+  Pick up here: Motor still not turning (fault after the Teensy?): 245 / TB6600 / supply /
+                motor wiring. Spool test: bridge + /spool/test.
+
+------------------------------------------------------------------------------------------
+[2026-11-24 18:01 CST]
+  Who:          unknown (on the Pi, with Claude Code)
+  Done:         The user swapped in a NEW Teensy 4.0 (USB serial 15093350; the old one is
+                20485020, the one hit by the static discharge) to see whether the Teensy is
+                the fault. It arrived with the factory RawHID blink. Flashed env spool_diag
+                (SLOW 0.2 rad/s default); verified 25.5 steps/s, encoder 0 (motor still).
+                The 17:40 flash in the block below went to the OLD Teensy.
+  State:        NEW Teensy, diagnostic (SLOW). Rover firmware is not on it yet. Committed: NO.
+  Pick up here: If the motor turns now, the old Teensy is damaged. Either way, flash the rover
+                firmware (pio run -t upload) before using the rover.
+
+------------------------------------------------------------------------------------------
+[2026-11-24 17:41 CST]
+  Who:          unknown (on the Pi, with Claude Code)
+  Done:         User: turning the motor by hand, the encoder "reads something but not
+                accurate" (the A=B short may be partly fixed); the motor still does not spin
+                under the rover firmware either.
+                src/diag/spool_diag.cpp: new mode SLOW ('v', now the DEFAULT at boot):
+                continuous 0.2 rad/s one way, both drivers mirrored, ENA LOW, DIR LOW, PUL 50%
+                square wave at 25.46 Hz (toggle 19635 us). It also prints commanded rad (from
+                pulses) next to encoder rad, both zeroed on entering SLOW. Backup of the
+                previous diag: ~/backups/spool_diag-mirrored-aux-20261124-*.cpp.
+                Built + flashed (env spool_diag; the first upload failed with "error writing
+                to Teensy", the retry was OK). Verified: 25.6 steps/s, 0.2 rad/s; encoder 0.
+                Teensy now enumerates on bus 4 (xhci-hcd.1), not 2-2.
+  State:        !! DIAGNOSTIC on the Teensy (SLOW running) !! src/main.cpp = rover build.
+                Committed: NO.
+  Pick up here: User measures the signal chain. Then `pio run -t upload` for the rover firmware.
+
+------------------------------------------------------------------------------------------
+[2026-11-24 16:57 CST]
+  Who:          unknown (on the Pi, with Claude Code)
+  Done:         Bench build result: step counts exact on both channels but the user says the
+                motor did NOT move -> fault is downstream of the Teensy pins (245 / TB6600 /
+                motor / supply). Rover main.cpp RESTORED from the backup and flashed (env
+                teensy40). Bench main.cpp kept at ~/backups/main-stepper-only-bench-20261124.cpp.
+                Verified with the bridge: /spool/status publishes (run false, stall false,
+                full true). User to drive the motor with /spool/test.
+  State:        Rover firmware on the Teensy; src/main.cpp = rover field build again.
+                Committed: NO.
+  Pick up here: Motor does not turn although PUL/DIR/ENA reach the TB6600 inputs.
+
+------------------------------------------------------------------------------------------
+[2026-11-24 16:50 CST]
+  Who:          unknown (on the Pi, with Claude Code)
+  Done:         User re-metered aux pins 10/11 in the mirrored diagnostic: 3.3 V, so they work
+                (no pin move needed). At the user's request src/main.cpp is now a
+                STEPPER-ONLY BENCH BUILD: both TB6600s (9/6/23 and 10/11/12) together, 800
+                steps (1 turn at 1/4 step) forward at 400 steps/s, 1 s pause, 800 back, 1 s,
+                forever; drivers held enabled. No bridge, spool loop, encoder, BMS, GPS,
+                ultrasonics. Prints step positions on USB serial. Built + flashed
+                (env teensy40); verified 0 -> 800 -> 0 exact on both channels.
+                Rover main.cpp saved: ~/backups/main-rover-field-build-20261124-1647.cpp.
+  State:        !! STEPPER-ONLY BUILD on the Teensy AND in src/main.cpp !! A plain
+                `pio run -t upload` now flashes this bench build, NOT the rover firmware.
+                Committed: NO (do not commit this main.cpp).
+  Pick up here: When the stepper bench test is done: copy the backup over src/main.cpp,
+                `pio run -t upload`, check the bridge comes up.
+
+------------------------------------------------------------------------------------------
+[2026-11-24 16:19 CST]
+  Who:          unknown (on the Pi, with Claude Code)
+  Done:         Post-ESD check (static discharge to the Teensy on unplugging, 11-23 night): Pi
+                and Teensy healthy, enumerates on 2-2, diagnostic running, CPU ~45 C.
+                The user metered both drivers: pins 10/11 (aux PUL/DIR) read 0 V. That was by
+                design: the old diagnostic held aux PUL/DIR LOW and switched only 9/6/23.
+                User asked to move aux 10->13, 11->22; deferred (13 = onboard LED, blinked by
+                status_led in the rover firmware) until 10/11 are re-tested.
+                src/diag/spool_diag.cpp: aux pins 10/11/12 now MIRROR spool 9/6/23 in every
+                mode (h/l/c, and 'r' steps BOTH drivers); the status line prints "aux P/D/E".
+                Backup ~/backups/spool_diag-pre-aux-20261124-1618.cpp. Built + flashed
+                (env spool_diag); readback ALL_HIGH aux 1/1/1.
+  State:        !! DIAGNOSTIC on the Teensy !! Rover firmware source unchanged (aux still
+                10/11/12, not fitted). Committed: NO.
+  Pick up here: User re-meters 10/11 in 'h' and 'l'. If dead, choose new pins (free: 18, 19,
+                22; avoid 13) in stepper.cpp PINS + spool_diag.cpp. Then reflash the rover
+                firmware (pio run -t upload).
+
+------------------------------------------------------------------------------------------
+[2026-11-23]
+  Who:          unknown (on the Pi, with Claude Code)
+  Done:         Spool TB6600 ENA rewired by the user from pin 5 to pin 23. src/stepper.cpp
+                PINS spool = {PUL 9, DIR 6, ENA 23}; diag/spool_diag.cpp matches. Both envs
+                build; rover firmware (teensy40) flashed.
+                2026-11-24 00:13 /spool/test with ENA 23: ran, encoder +0 (A=B short).
+                Then: !! DIAGNOSTIC FLASHED AGAIN (env spool_diag) for the user to measure the
+                driver pins !! New steady modes: 'h' ALL_HIGH (default at boot), 'l' ALL_LOW;
+                'r' continuous stepping, 'c' 40 s cycle (single chars on USB serial).
+  State:        Diagnostic on the Teensy. Committed: NO.
+  Pick up here: Reflash the rover firmware (pio run -t upload) after the measurements.
+
+------------------------------------------------------------------------------------------
+[2026-11-22 later, after the diagnostic]
+  Who:          unknown (on the Pi, with Claude Code)
+  Done:         Rover firmware flashed back (env teensy40; diagnostic gone). Bridge alone via
+                teensy_bridge.launch.py. Rates: heartbeat 1, spool 5, ultrasonic 0/1 ~10.5,
+                GPS fix + satellites 1, bms_0/bms_1 1 Hz; connected/pi_alive true.
+                - Ultrasonic 0: ~4.4-4.7 m (mostly beyond 4.5 m max -> OUT_OF_RANGE / -inf);
+                  ultrasonic 1: 0.50 m. Both alive.
+                - GPS: status NO_FIX (sentences arriving, else NO_DATA), 0 satellites, 0 bad
+                  sentences: module talking, no sky view (indoors?).
+                - BMS: BOTH status NO_DATA, 0 bad frames, 0 BMS_CELLS in 2 min: nothing
+                  received from either JK BMS. Worked 11-21 23:15. Common cause suspected:
+                  isolator power, BMS asleep/off, or the UART connectors.
+                - Encoder: 0 (drum still). The A=B short found in the diagnostic is
+                  presumably still there.
+  State:        Bridge left running. Committed: NO.
+  Pick up here: BMS wiring/isolator power. A-B encoder short. Motor not moving.
+
+------------------------------------------------------------------------------------------
+[2026-11-22 19:55 CST]
+  Who:          unknown (on the Pi, with Claude Code)
+  Done:         !! THE TEENSY IS RUNNING THE SPOOL DIAGNOSTIC, NOT THE ROVER FIRMWARE !!
+                Reflash before using the rover: `pio run -t upload` (default_envs = teensy40).
+                New: src/diag/spool_diag.cpp + platformio.ini env spool_diag (-D SPOOL_DIAG,
+                build_src_filter diag/ only; the teensy40 build compiles it to nothing).
+                Text on USB serial (python3 -m serial.tools.miniterm /dev/teensy 115200).
+                Cycles 40 s: HOLD / PUL_HIGH / DIR_HIGH / ENA_HIGH 8 s each (static levels
+                to measure at the TB6600), then STEP_OUT / STEP_BACK 4 s at 400 steps/s.
+                Prints PUL/DIR/ENA, pulses, encoder A/B levels, edge counts, quad count.
+                20:30: default is now continuous RUN mode (serial 'r'): ENA LOW, PUL 400/s
+                nonstop, DIR flips every 5 s. The old 40 s cycle is serial 'c'.
+                The user checked chip power first: correct voltages. First cycle: outputs
+                and pulses as designed (1600 per step phase); encoder A=1 B=1, 0 edges all
+                cycle, even while stepping.
+                FOUND (20:23-20:24, user turning the drum by hand): pins 3 and 4 each saw
+                ~3600 edges, ALWAYS EQUAL, quad = 0 -> A and B carry the SAME signal (shorted
+                together or both wired to one channel somewhere encoder -> AM26C32 ->
+                74LVC245 -> pins 3/4). QuadEncoder counts nothing on simultaneous A/B edges,
+                which explains encoder_counts=0 since the 11-21 reassembly. Separately: the
+                user sees PUL/DIR/ENA signals but the motor does not move (TB6600 side:
+                power, coils, +/- signal convention, current DIP).
+  State:        Diagnostic flashed. Both envs build. Committed: NO.
+  Pick up here: Find the A-B short (continuity pins 3-4 unpowered, 245/AM26C32 adjacent
+                pins, encoder connector). Fix the motor. Then reflash the rover firmware.
+
+------------------------------------------------------------------------------------------
+[2026-11-22 19:09 CST]
+  Who:          unknown (on the Pi, with Claude Code)
+  Done:         Spool won't turn on the assembled rover. Diagnosis only, nothing changed.
+                - `ros2 run circe_teensy teensy_bridge.py` (no yaml) sends the Pi heartbeat
+                  at 1 Hz, but the Teensy PI_TIMEOUT_MS is 750 ms, so pi_alive drops every
+                  second and disarms the spool. Use `ros2 launch circe_teensy
+                  teensy_bridge.launch.py` (yaml heartbeat_hz 5). Offered to change the
+                  script default to 5; not answered yet.
+                - With the launch file: armed + x 0.2 -> target 2.257 rad/s, encoder_counts 0,
+                  stall after 0.6 s. /spool/test (steps only): ran its full 5 s, encoder +0,
+                  and the user reports the motor does not move. The firmware is sending
+                  steps, so suspect the hardware path: TB6600 power, 74HCT245 (PUL/DIR/ENA)
+                  power/ground, and the AM26C32/74LVC245 encoder path. Both died together
+                  after the reassembly, so a shared 5 V or ground is the first suspect.
+  State:        Firmware unchanged (M1_DIR_SIGN -1 flashed 11-21). Committed: NO.
+  Pick up here: Hand check while the spool is armed and not stalled: drum stiff = driver
+                and motor powered, so steps aren't arriving; drum free = TB6600 power, motor
+                coils or ENA. Then re-run /spool/test.
+
+------------------------------------------------------------------------------------------
+[2026-11-21 23:15 CST]
+  Who:          unknown (on the Pi, with Claude Code)
+  Done:         Spool direction on the assembled rover: a positive speed wound cable IN (the
+                user saw a negative speed reel out), so src/spool.cpp M1_DIR_SIGN = -1 (was
+                +1). ENC_SIGN follows (now +1), so the encoder loop stays consistent. Now
+                + speed (rover forward) = pay out, as the bridge and cable_mission expect.
+                Flashed (this flash also includes the BMS code from 12:47). Bridge check, no
+                motion: connected/pi_alive true; spool 5 Hz; bms_0 Electronics 16.31 V 91%
+                and bms_1 Motor controller 16.58 V 93%, 4 cells each, 1 Hz; GPS 1 Hz;
+                ultrasonic 1 ~10 Hz. bms_0 temperature reads -40 C (no temp probe?).
+                Ultrasonic 0 (Serial5, RX 21 / TX 20) was TIMEOUT: its power cable wasn't
+                fully in. Re-plugged: ~10.5 Hz, reading ~0.65 m. Temperature: only ONE probe,
+                on bms_1 (sits between both packs); bms_0 has none (JK sends -40). Showing it
+                as a shared "battery bay" temperature is deferred by the user.
+  State:        Flashed. Committed: NO.
+  Pick up here: Run /spool/test: the FIRST turn must pay cable out. Later: battery bay
+                temperature in the bridge/health monitor (bms_0 -40 -> NaN).
+
+------------------------------------------------------------------------------------------
+[2026-11-21 13:10 CST]
+  Who:          unknown (on the Pi, with Claude Code)
+  Done:         Rosbag recording (circe_bringup, not the Teensy): every circe_bringup launch now
+                records (record_bag:=true default) via scripts/record_bag.py -> ~/circe_bags/
+                circe_NNNN_<time>/, MCAP + zstd_fast, 5 min files, all topics except camera
+                images (Image/CompressedImage/CameraInfo). Oldest bags deleted above
+                bag_max_total_gb (100); no recording if < 10 GB free. Tested with the fake
+                Teensy: images excluded, late topics picked up, Ctrl-C closes the bag; ~1% of
+                a core at ~45 msg/s. Rover runs only: bench_mode:=true never records, and
+                sims / nav2_bench don't include circe_bringup.launch.py, so they don't either.
+  State:        circe_bringup colcon built. Committed: NO.
+  Pick up here: On the rover, check the recorder's CPU with the full stack
+                (ros2 run circe_diagnostics cpu_profile.py --seconds 60).
+
+------------------------------------------------------------------------------------------
+[2026-11-21 13:05 CST]
+  Who:          unknown (on the Pi, with Claude Code)
+  Done:         - rqt Battery items named by pack: bms_0 (Serial1, pins 0/1) = "Electronics",
+                  bms_1 (Serial2, pins 7/8) = "Motor controller" (health_monitor.yaml
+                  teensy.battery_names). Packs are 4S: only 4 cells shown (battery_cells: 4).
+                  Temperature (C) also in the summary line.
+                - Spool stop on the hardware e-stop. The e-stop only cuts the motor controller;
+                  the Teensy never sees it. odom_watchdog (circe_nav) now publishes latched
+                  /odom_watchdog/estop true while /odometry/wheels is silent (> 0.5 s), and
+                  cable_mission lists it in estop_topics, so it sends /spool/cmd false itself
+                  (still the only /spool/cmd publisher). Fake-input test: wheels stop 8.00 s,
+                  watchdog trips 8.46 s, /spool/cmd false 8.48 s.
+  State:        Firmware still NOT FLASHED (Teensy unplugged). Python changes live through the
+                symlink install. Committed: NO.
+  Pick up here: Flash (see the 12:47 block). On the rover: press the e-stop during a goal and
+                check cable_mission logs "spool STOP (/spool/cmd false): e-stop
+                (/odom_watchdog/estop)".
+
+------------------------------------------------------------------------------------------
+[2026-11-21 12:47 CST]
+  Who:          unknown (on the Pi, with Claude Code)
+  Done:         Field build: BMS back on. The digital isolators are in, so main.cpp calls
+                bms_begin()/bms_update() again (both JK BMSs, Serial1 pins 0/1 and Serial2 pins
+                7/8). E-stop is still bypassed (no button on pin 2). Header comment updated.
+                Bench-checked teensy_bridge.py against a fake Teensy on a pty (every frame type
+                incl. both BMSs, firmware rates, 5 s unplug at 45 s): all topics at rate
+                (heartbeat 1, spool 5, ultrasonics ~10 each, GPS 1, bms_0/bms_1 1 Hz), reconnect
+                within 5 s, 0 dropped/bad frames. /teensy/estop stays silent (bypass).
+                Diagnostics (other packages): Host CPU usage item back (HOST_CPU_HIGH 0x67 in
+                circe_error_codes), and a Battery group in rqt_robot_monitor with one item per
+                pack: %, V, current draw, power, every cell voltage, spread, temp.
+  State:        Firmware BUILT, NOT FLASHED: the Teensy was unplugged (rover being assembled).
+                circe_error_codes + circe_diagnostics colcon built. Committed: NO.
+  Pick up here: Plug in the Teensy and `pio run -t upload` (retry once if "error writing to
+                Teensy"). Then with the bridge running: ros2 topic hz /battery/bms_0 (and _1)
+                should be ~1 Hz with present: true. If BMS_STATUS says NO_DATA in
+                ~/circe_logs/teensy_rx_*.txt, check the isolator wiring and TX/RX crossover.
+
+------------------------------------------------------------------------------------------
+[2026-11-20 12:08 CST]
+  Who:          unknown (on the Pi, with Claude Code)
+  Done:         Step size back to 1/4 step (800 pulses/rev, SW1-3 = ON OFF OFF): reverted the
+                2026-11-19 15:46 change. spool.cpp STEPS_PER_REV 1600 -> 800; stepper.cpp ACCEL
+                8000 -> 4000 steps/s^2. Same values as the 2026-11-12 18:51 entry.
+  State:        Built and flashed 12:08 with the bridge running (first upload "error writing
+                to Teensy" again, the retry succeeded; the bridge reconnected by itself).
+                Committed: NO. circe_gazebo spool_sim steps_per_rev is 800, matching again.
+  Pick up here: The DIP switches MUST be back at 800 (ON OFF OFF). /spool/test should log
+                about +4000 counts and back to 0; about +2000 means the driver is still at 1600.
+
+------------------------------------------------------------------------------------------
+[2026-11-19 15:46 CST]
+  Who:          unknown (on the Pi, with Claude Code)
+  Done:         Bench test of the spool motor with only the teensy bridge running.
+                  - 14:16-14:47: every armed run stalled after ~0.5 s. The encoder count did not
+                    move while the motor ran (stuck between -7 and +25), and /spool/test runs
+                    showed no counts either. After the Teensy rebooted at ~14:53, /spool/test
+                    read +3993 / +3999 counts out and back to ~0: encoder OK, direction OK at
+                    800 steps/rev. Cause of the stuck encoder not found; check the encoder
+                    connector / reboot the Teensy if it recurs.
+                  - Spool TB6600 moved from 1/4 step (800 pulses/rev) to 1/8 step (1600
+                    pulses/rev, SW1-3 = OFF ON OFF on the standard TB6600 table):
+                    spool.cpp STEPS_PER_REV 800 -> 1600; stepper.cpp ACCEL 4000 -> 8000
+                    steps/s^2 (still 5 rev/s^2). /spool/test still turns one motor rev.
+                  - NOT changed: circe_gazebo spool_sim steps_per_rev is still 800.
+  State:        Built and flashed (15:46; first upload attempt failed "error writing to
+                Teensy", the retry succeeded). Committed: NO.
+  Pick up here: The DIP switches MUST be at 1600 with this firmware. Run /spool/test: the
+                bridge should log about +4000 counts and back to 0. About +8000 means the
+                driver is still at 800 (1/4 step). Then the armed 3 s run (/spool/cmd true +
+                fake /odometry/filtered at 0.2 m/s).
+
+------------------------------------------------------------------------------------------
+[2026-11-12 18:51 CST]
+  Who:          sharif (laptop + Pi over Tailscale SSH), with Claude Code
+  Done:         Spool TB6600 moved from 1/16 step (3200 pulses/rev) to 1/4 step (800 pulses/rev,
+                SW1-3 = ON OFF OFF): at 3200 the spool did not move well on the rover.
+                  - spool.cpp: STEPS_PER_REV 800. The /spool/test move is now written in
+                    revs (TEST_RATE 0.5 rev/s, TEST_DECEL 1.25 rev/s^2, as before), so it
+                    still turns exactly one motor rev = 4000 encoder counts.
+                  - stepper.cpp: ACCEL 16000 -> 4000 steps/s^2 (still 5 rev/s^2). It is in
+                    steps, so it must be scaled with STEPS_PER_REV.
+                  - circe_gazebo spool_sim: steps_per_rev 800 (yaml + default).
+                  - teensy_bridge.py: warns (every 10 s) when it can't open the port. It was
+                    silent before, which hid that it had been started on the laptop while the
+                    Teensy was on the Pi.
+                The 15:59 entry below was later synced to the Pi and flashed by sharif (16:25).
+  State:        Synced to the Pi, colcon built (circe_teensy, circe_gazebo) and flashed: see
+                the "Pick up here" line. Committed: NO.
+  Pick up here: The DIP switches MUST be at 800 (ON OFF OFF) with this firmware. Run
+                /spool/test: the bridge should log about +4000 counts, back to 0. About +1000
+                means the driver is still at 3200; about +16000 means it is at 200.
+                Then the direction check (M1_DIR_SIGN) from the 15:59 entry.
+
+------------------------------------------------------------------------------------------
+[2026-11-12 15:59 CST]
+  Who:          sharif (laptop, ~/circe_ws), with Claude Code
+  Done:         Rover spool test build: cable spool mounted, ONE TB6600 (spool motor) + encoder.
+                  - main.cpp: bridge, heartbeat, LED, spool + stepper, ultrasonics, GPS ON.
+                    BMS OFF: both packs powered but NOT wired to the Teensy until the
+                    digital isolators arrive (concern 14). E-stop still BYPASSED (no button on
+                    pin 2; decided by the user for this test): /teensy/estop stays silent and
+                    the spool has no software e-stop.
+                  - spool.cpp: signs fixed from the 11-05 run. New ENC_PER_STEP_SIGN = -1
+                    (measured) and ENC_SIGN = ENC_PER_STEP_SIGN * M1_DIR_SIGN, so the loop is
+                    always consistent. Payout direction NOT yet confirmed: if the first
+                    /spool/test move winds IN, set M1_DIR_SIGN = -1 (one change). AUX_FITTED =
+                    false (2nd TB6600 released, no pulses). Encoder pins get 22k pull-ups +
+                    hysteresis (an unplugged encoder reads steady). CORE_RADIUS_M 0.038 (core
+                    measured 76 mm). circe_gazebo spool_sim encoder_sign -> -1 to match.
+                  - teensy_bridge.py: publishes /spool/status (circe_msgs/SpoolStatus, as the
+                    sim does); logs spool flag changes (stall/saturated/at_reserve as
+                    warnings) and a /spool/test summary (expects about +4000 counts, back to
+                    0). /spool/cmd: volatile subscription (hears cable_mission AND circe_comm)
+                    plus a latched one for 5 s after startup (replays cable_mission's state).
+                    Keeps the last /spool/cmd and re-sends it when the Teensy heartbeat
+                    disagrees (link restart / Teensy reboot), never over a stall: a stall
+                    still needs a new /spool/cmd true. package.xml: exec_depend circe_msgs.
+                Tested on the laptop: firmware builds clean (no warnings). spool_sim with the
+                new spool.cpp: pay out/wind in track (3.41 vs 3.42 rad/s), jam -> stall latched
+                until re-armed. Bridge vs a fake Teensy on a pty: 19/19 checks (all topics
+                except BMS/e-stop publish, arm, re-arm after reboot, no re-arm over stall,
+                circe_comm re-arm, restart replay).
+  State:        Built: yes (laptop). Flashed: NO. Pi copy: NOT synced (Pi unreachable over
+                Tailscale SSH at the time). Committed: NO.
+                circe_nav/scripts/cable_mission.py on the laptop was changed today by someone
+                else (spool follows any Nav2 goal); not part of this entry.
+  Pick up here: Copy the files above to the Pi, colcon build circe_teensy (and circe_gazebo
+                if used), flash (pio run -t upload), restart the bridge. Spool DISARMED: publish
+                /spool/test true and watch the drum: the first move must PAY OUT and the log
+                must say "+4000 ... 0". Then /spool/cmd true and drive slowly. Use
+                mission_return_home:=false: driving home forwards pays cable OUT (11-01 FOUND).
+------------------------------------------------------------------------------------------
+[2026-11-07 15:32 CST]
+  Who:          unknown (not stated), with Claude Code
+  Done:         Prep for the first rover test run, with ONLY the BMS wired to the Teensy.
+                  - circe_bringup.launch.py now includes teensy_bridge.launch.py (new arg
+                    use_teensy, default true). It starts with Layer 1, outside the gate
+                    chain, so a missing Teensy does not block driving. circe_bringup
+                    package.xml now depends on circe_teensy.
+                  - main.cpp = rover test build: bridge, heartbeat, BMS, LED on. Spool +
+                    stepper, ultrasonics and GPS commented out. E-stop still bypassed: with
+                    no button on pin 2, a live e-stop latches and the bridge sends
+                    /soft_estop/trigger, which the rover driver obeys (stops the rover).
+  State:        Built: yes, clean (firmware + both packages). Flashed: NO (Teensy was not
+                plugged in). Committed: NO. Spool signs (ENC_SIGN / M1_DIR_SIGN) still
+                not fixed; see 2026-11-05 19:35.
+  Pick up here: Flash (pio run -t upload in circe_teensy), launch the bringup, then check
+                /teensy/connected is true and /battery/bms_0 has a voltage. When the
+                e-stop button is wired, remove estop_bypass() and restore the estop_*
+                calls BEFORE mounting the spool.
+------------------------------------------------------------------------------------------
+[2026-11-05 19:35 CST]
+  Who:          Sharif, with Claude Code
+  Done:         First hardware motor run: Teensy -> 74HCT245 -> TB6600 -> motor and encoder ->
+                AM26C32 -> 74LVC245 -> Teensy both work (one driver). Three /spool/test runs
+                (log teensy_rx_20261105_193144.txt): encoder reached -3998, -3999 and -4000 and
+                returned to within a few counts of the start, about 3.14 rad/s as commanded.
+                So the driver really is at 1/16 step and no steps were lost.
+                FOUND: encoder counts go NEGATIVE while steps go positive, so ENC_SIGN and
+                M1_DIR_SIGN disagree. Flip exactly ONE. Until then the PI loop will run away and
+                trip a stall, and cable_on_m is wrong.
+  State:        Flashed: yes (Sharif, e-stop bypass build). Committed: NO. Signs not changed yet.
+                SAFETY: still no software e-stop in this build.
+  Pick up here: Sharif to say whether the first move of /spool/test is the paying-out direction.
+                If yes, set ENC_SIGN = -1; if no, set M1_DIR_SIGN = -1. Re-run /spool/test
+                (counts should go +4000 and back), then test the PI loop: fake_base.py,
+                /spool/cmd true, /cmd_vel. Before mounting, restore the e-stop and other modules.
+------------------------------------------------------------------------------------------
+[2026-11-05 19:29 CST]
+  Who:          Sharif, with Claude Code
+  Done:         The 19:23 bench run was refused: nothing is connected to pin 2, so the e-stop
+                read as pressed the whole time. Per Sharif, turned the e-stop OFF in main.cpp
+                (estop_begin, estop_update, estop_handle commented out). Added estop_bypass(),
+                called from setup(), because the e-stop otherwise starts latched and the motor
+                could never enable. estop_active() is now always false.
+  State:        Built: yes, clean. Flashed: NO. Committed: NO.
+                SAFETY: NO SOFTWARE E-STOP IN THIS BUILD, and the motor holds torque from boot.
+  Pick up here: Flash, restart the bridge, publish /spool/test true. BEFORE MOUNTING OR
+                COMMITTING: remove estop_bypass() and restore the estop_* calls and the other
+                commented-out modules in main.cpp.
+------------------------------------------------------------------------------------------
+[2026-11-05 19:16 CST]
+  Who:          Sharif, with Claude Code
+  Done:         Sharif flashed the bench firmware and turned the motor by hand: encoder counts
+                change as expected (log shows 62878 counts, about 15.7 turns). Added a bench
+                test: publish /spool/test true and the motor turns one revolution out, waits
+                0.5 s, then turns back. It counts steps (3200) and ignores the encoder, so it
+                can't run away with a wrong ENC_SIGN. Refused or stopped by e-stop, stall, Pi
+                loss or an armed spool. New: MSG_SPOOL_TEST (0x13, no payload), SPOOL_TEST
+                flag (bit 5, 'test' in the log). Motion simulated only: lands within 1 step.
+  State:        Built: yes, clean. spool_sim's copy of spool.cpp passes a syntax check (the
+                full sim was not rebuilt). This test is NOT flashed. Committed: NO. main.cpp
+                still has LED, BMS, GPS, ultrasonics and heartbeat commented out.
+  Pick up here: Jumper pin 2 to GND, flash, restart the bridge, publish /spool/test true.
+                encoder_counts should move +4000 then back. Set ENC_SIGN / M1_DIR_SIGN from
+                the result, then bench test 5b.
+------------------------------------------------------------------------------------------
+[2026-11-05 18:19 CST]
+  Who:          Sharif, with Claude Code
+  Done:         Bench setup for the spool motor. main.cpp now runs only the bridge, e-stop,
+                spool and stepper. Commented out for this test: LED, BMS, GPS, ultrasonics
+                and the outgoing Teensy heartbeat. RESTORE THESE after the test
+                (/teensy/connected stays false without the heartbeat). E-stop stays on
+                because spool.cpp needs it to enable the motor.
+                SPOOL_STATUS gains encoder_counts ('<ffffiB', 21 bytes).
+  State:        Built: yes, clean. Flashed: NO (Teensy not showing on USB at the time).
+                Committed: NO.
+  Pick up here: Flash, restart the bridge, turn the shaft by hand and check encoder_counts
+                in ~/circe_logs (4000 counts/rev). Then bench test 5b.
+------------------------------------------------------------------------------------------
+[2026-11-05 18:08 CST]
+  Who:          Sharif, with Claude Code
+  Done:         Sharif is building the 74HCT245 circuit with ONE TB6600 for now, wired
+                pin 5 = ENA+, pin 6 = DIR+, pin 9 = PUL+. Changed PINS in src/stepper.cpp
+                to match (it had PUL on 5 and ENA on 9).
+  State:        Built: yes, clean. Flashed: NO. Committed: NO.
+  Pick up here: Same as the 2026-10-31 entry. The motor needs the encoder wired before it
+                can run for more than about 1 rad: with no counts coming in, the tracking
+                check latches a stall and releases the motor.
+------------------------------------------------------------------------------------------
+[2026-11-01 16:52 CST]
+  Who:          unknown (remote over Tailscale, with Claude Code)
+  Done:         Spool simulator, no hardware needed. Bridge itself unchanged.
+                  - Link check: the board still runs pre-10-31 firmware (no ESTOP or
+                    SPOOL_STATUS frames). Heartbeat + BMS NO_DATA frames clean.
+                  - circe_teensy now installs src/spool.cpp, src/stepper.cpp and include/
+                    to share/circe_teensy/firmware_src. circe_gazebo's spool_sim compiles
+                    them unmodified against a simulated Teensy (clock, 50 kHz step ISR,
+                    encoder from steps) and publishes /spool/status (new circe_msgs/
+                    SpoolStatus), /spool/joint_states. cable_viz.py draws the cable.
+                  - cable_mission.py publishes /spool/cmd: true at mission start, false
+                    when it completes (left armed if a leg fails).
+                  - Tested on the Pi with nav2_bench: arm, pay out, jam -> stall latch,
+                    re-arm, reverse, saturate at 150 rpm, e-stop, disarm all behave.
+  FOUND:        Spool speed follows odometry linear.x, so it only winds in when the rover
+                REVERSES. Nav2 turns around and drives home forwards, so the spool keeps
+                paying out: 12 m out and back paid out 24.4 m. Needs a team decision
+                (drive home in reverse, or a Pi-side cable rate along the laid route).
+  State:        Built: yes. Flashed: NO (unchanged). Committed: NO (waiting until final).
+  Pick up here: Decide the return-home spool behavior above. Still from 10-31: flash +
+                bench test 5b.
+------------------------------------------------------------------------------------------
+[2026-10-31 16:46 CDT]
+  Who:          Sharif, with Claude Code
+  Done:         Spool step/dir output and encoder (next step 5a). Two TB6600s, both at
+                1/16 step, with the second one run at the same speed as the spool motor.
+                The spool motor is the 17HS19-2004D-E1000 (datasheet: 0.59 N.m, 4000 CPR
+                differential encoder). Signal path from Sharif: Teensy -> 74HCT245 -> TB6600,
+                and encoder -> AM26C32 -> 74LVC245 -> Teensy.
+                  - New src/stepper.cpp: 50 kHz timer interrupt generates the pulses.
+                  - src/spool.cpp: hardware quadrature decoder (QuadEncoder ch 1, pins 3/4)
+                    feeds the cable count. Drum speed is closed-loop: the rover-speed
+                    target (feedforward, ramped at 20 rad/s^2) plus PI on the encoder
+                    (KP 0.3 on speed error, KI 5 on angle error, correction capped at
+                    2 rad/s). If the angle error goes over 1 rad, the stall flag
+                    latches. Motors hold at zero and go limp only on e-stop or stall.
+                    Simulated only (missed steps are made up within ~0.5 s); gains
+                    are untuned.
+                  - SPOOL_STATUS gains measured_rad_s ('<ffffB', 17 bytes) and a 'stall'
+                    flag (bit 4).
+                  - main.cpp: e-stop and spool turned back on. Ultrasonic and GPS are still
+                    commented out, as found.
+                Pins are in section 4.
+  State:        Built: yes, clean (16:46). Flashed: NO. Committed: NO (Sharif said not
+                to commit). Signs (ENC_SIGN, M1/M2_DIR_SIGN in src/spool.cpp) are
+                uncalibrated.
+  Pick up here: Flash AND rebuild the Pi package together (SPOOL_STATUS changed). Then
+                bench test 5b: pin 2 jumpered to GND, fake_base.py + /spool/cmd true +
+                /cmd_vel. Check that cable_on_m falls while paying out (else flip
+                ENC_SIGN), that each motor turns the right way (else flip M*_DIR_SIGN),
+                and that holding the drum trips the stall flag.
 ------------------------------------------------------------------------------------------
 [2026-10-24 21:53 CDT]
   Who:          gmostar, with Claude Code
@@ -168,12 +831,14 @@ E-stop                 15%    50%   Code complete and software-tested: latching,
                                     debounce, reset rules, and forwarding to the rover
                                     driver's stop. No button wired yet. No hardware
                                     power cut yet.
-Spool motor control    30%    25%   Done: safety cut-outs, speed-vs-radius model, out-of-
-                                    cable and full-spool limits. Hardware chosen 2026-10-24
-                                    (TB6600 + NEMA 17 stepper with encoder, section 4).
-                                    Missing: step/direction output code, encoder reading,
-                                    stall/missed-step check, remembering the cable count
-                                    across restarts, calibration.
+Spool motor control    30%    45%   Done: safety cut-outs, speed-vs-radius model, out-of-
+                                    cable and full-spool limits; step/dir output for two
+                                    TB6600s from a timer interrupt; encoder reading into
+                                    the cable count; stall check. Step output and encoder
+                                    proven on hardware 2026-11-05 (open-loop test); the PI
+                                    loop and stall check have not run on hardware.
+                                    Missing: bench test and sign calibration, remembering
+                                    the cable count across restarts, test with cable.
 Rover integration      10%    10%   Teensy connected to the Pi over USB, but not mounted.
                                     The Pi node is not started by the rover's bringup yet
                                     (no teensy entry in circe_bringup/launch).
@@ -231,7 +896,7 @@ For later work, see section 0.
 ==========================================================================================
 
 Measured from the spool's CAD model (spool_drum.stl):
-  - Core diameter                       76.2 mm (3 in)
+  - Core diameter                       76 mm (measured on the drum 2026-11-12; CAD 76.2)
   - Flange diameter                     228.6 mm (9 in)
   - Width between flanges               154 mm (about 6 in)
 
@@ -240,10 +905,20 @@ Spool motor hardware (on hand, 2026-10-24):
     inputs, opto-isolated; 9-42 V motor supply; current and microstepping set by DIP
     switches. It is NOT a serial controller, so it needs 3 plain GPIO pins and no UART.
   - Motors (StepperOnline NEMA 17, 1.8 deg = 200 full steps/rev, with encoder):
-      17HS19-2004D-E1K   2.0 A/phase, ~52 Ncm holding torque
-      17HS15-1504D-E1K   1.5 A/phase, lower torque (~40-45 Ncm)
-    Figures for the 17HS19 come from a StepperOnline eBay listing. No listing for the
-    exact 17HS15 part was found. Check both against the real datasheets or labels.
+      17HS19-2004D-E1000 2.0 A/phase, 0.59 N.m holding, 1.4 ohm, 3.0 mH (datasheet,
+                         2026-10-31). Encoder on a DB15: 1 EA+, 2 VCC, 3 GND, 11 EB+,
+                         12 EB-, 13 EA-.
+      17HS15-1504D-E1K   1.5 A/phase, lower torque (~40-45 Ncm), unverified.
+  - In use (Sharif, 2026-10-31): TWO TB6600s, both at 1/16 step (3200 pulses/rev,
+    SW1-3 = OFF OFF ON). 2026-11-12: spool TB6600 changed to 1/4 step (800 pulses/rev,
+    SW1-3 = ON OFF OFF; spool.cpp STEPS_PER_REV), only one TB6600 fitted (AUX_FITTED =
+    false). The spool motor has the encoder. The second motor has no
+    encoder and is driven at the same speed (its purpose is not decided yet). Set the
+    current on SW4-6 to match each motor (2.0 A = ON OFF OFF).
+  - Signal path: Teensy -> 74HCT245 (5 V) -> TB6600 PUL+/DIR+/ENA+, with PUL-/DIR-/ENA-
+    to GND (HIGH = opto on, ENA on = motor released). Encoder -> AM26C32 -> 74LVC245
+    (3.3 V) -> Teensy. Put pull-downs on the 74HCT245 inputs: the Teensy pins float until
+    setup(). Check the '245 total current: six opto inputs at ~10-15 mA each.
   - Signal voltage (from gmostar, 2026-10-24):
       TB6600              3 V (3.3 V) logic, matches the Teensy
       17HS15-1504D-E1K    3 V (3.3 V)
@@ -254,8 +929,9 @@ Spool motor hardware (on hand, 2026-10-24):
     the encoder is used, its wires go to the Teensy, and the Teensy does the stall and
     missed-step checking.
   - Speed: a stepper's speed comes straight from the step rate, so no speed control
-    loop is needed. At 1/8 microstepping, 150 rpm is 4000 steps/s. The encoder confirms
-    the motor really moved and keeps the cable count (spool_add_rotation()).
+    loop is needed. At 1/4 microstepping (800/rev), 150 rpm is 2000 steps/s (limit in
+    code: 20000). The encoder confirms the motor really moved and keeps the cable count
+    (spool_add_rotation()).
 
 Assumed - need real values:
   - Cable outer diameter                6.0 mm (typical Cat6)
@@ -263,15 +939,18 @@ Assumed - need real values:
   - Motor top speed at the spool        150 rpm (MAX_SPOOL_RAD_S in src/spool.cpp).
                                         Plausible for these steppers, but stepper
                                         torque drops with speed; check under load.
-  - Gear ratio motor -> spool           unknown (1:1 assumed)
-  - Which motor drives the spool        unknown (the 17HS19 has more torque)
+  - Gear ratio motor -> spool           1:1 direct (Sharif, 2026-10-31)
 
 Teensy pin use (2026-10-24):
   Serial1 BMS 0 (pins 0/1)    Serial2 BMS 1 (pins 7/8)    Serial3 GPS (pins 14/15)
   Serial4 ultrasonic 1 (16/17)    Serial5 ultrasonic 0 (20/21)
   Pin 2 e-stop    Pin 13 status LED
-  Spool, not yet assigned: TB6600 PUL/DIR/ENA (3 GPIO) + encoder A/B (2 GPIO).
-  Free candidates: 3, 4, 5, 6, 9, 10, 11, 12, 22, 23.
+  Spool encoder A/B: pins 3/4 (hardware quadrature decoder ENC1; on the T4.0 it can only
+    use pins 0-5, 7, 8, 30, 31, 33).
+  TB6600 #1 (spool, encoder motor) ENA/DIR/PUL: pins 5/6/9 (as wired by Sharif).
+  TB6600 #2 (same speed) PUL/DIR/ENA: pins 10/11/12. Not fitted for now (one driver);
+    AUX_FITTED = false in src/spool.cpp keeps it released (ENA high, no pulses).
+  Free: 22, 23.
 
 ==========================================================================================
 5. NEXT STEPS (in order)
@@ -295,13 +974,15 @@ Teensy pin use (2026-10-24):
 4. GPS: get a fix outdoors, check how accurate it is, and add the antenna position
    to the robot model.
 5. Spool motor (TB6600 + NEMA 17 stepper with encoder, see section 4):
-   a. Pick the pins. Generate the step pulses from a hardware timer (IntervalTimer or
-      FlexPWM), not from loop(), so a busy loop() cannot stall the motor (concern 9).
-      Read the encoder (Encoder library on interrupts, or the Teensy 4 hardware
-      quadrature decoder) and feed spool_add_rotation(). Disable the TB6600 (ENA)
-      whenever spool_may_run() is false.
-   b. Bench test with no cable on the spool: step rate vs. spool_target_rad_s(), and
-      flag a stall when the encoder disagrees with the steps sent.
+   a. DONE 2026-10-31 (not on hardware yet): pins chosen, pulses from a 50 kHz
+      IntervalTimer (src/stepper.cpp), hardware quadrature decoder feeds
+      spool_add_rotation(). The motors hold at zero speed and are released (ENA) only
+      on e-stop or stall.
+   b. Bench test with no cable on the spool: compare measured_rad_s with target_rad_s,
+      set ENC_SIGN / M1_DIR_SIGN / M2_DIR_SIGN (a wrong sign makes the PI loop run
+      away and trip the stall within a second), then tune KP, KI, REF_ACCEL and
+      TRACK_LIMIT_RAD in src/spool.cpp. A stall latches SPOOL_STALL and clears on
+      /spool/cmd true.
    c. Remember how much cable is on the spool across Teensy restarts, or have the Pi
       set it.
    d. Have the Pi stop the rover when the spool runs out of cable or cannot keep up.
@@ -329,14 +1010,14 @@ Safety
      does not change that: if its signal wires go to Teensy pins, a 5 V high can
      damage them. With that motor, use a line receiver that has 3.3 V outputs (e.g.
      AM26LV32), or level-shift A+ and B+. This only doesn't matter if the encoder
-     is not connected to the Teensy at all. OPEN: confirm which applies before
-     wiring.
+     is not connected to the Teensy at all. RESOLVED 2026-10-31 (Sharif): the encoder
+     goes AM26C32 -> 74LVC245 at 3.3 V -> Teensy, and the TB6600 inputs are driven
+     through a 74HCT245 at 5 V.
      TB6600 inputs: 3.3 V logic (gmostar, 2026-10-24), the same as the Teensy.
- 15. Stepper on e-stop: disabling the TB6600 (ENA) removes holding torque, so cable
-     tension can turn the spool backwards. Decide whether the spool should hold
-     (stay enabled at zero speed) or go limp. The encoder will keep counting either
-     way. Steppers also miss steps silently when overloaded; the encoder check
-     (step 5b) is what catches it.
+ 15. Stepper on e-stop: decided 2026-10-31. The motors hold torque at zero speed and
+     go limp only on e-stop or a stall fault. While limp, cable tension can turn the
+     spool; the encoder keeps counting either way. Only the spool motor has an
+     encoder, so a stall on the second motor is not detected.
  14. BMS wiring: with two packs in series, the upper pack's B- sits at the lower
      pack's full voltage. Tying both BMS GND pins to the Teensy shorts the lower pack.
      Put a digital isolator (ADuM1201, ISO7721) on BOTH BMS links (see include/bms.h).
@@ -361,9 +1042,9 @@ System
      pins), but there is no spare serial port for future devices without soldering
      to the pads on the underside of the board.
   9. While the GPS is unplugged or silent, the Teensy pauses for about 25 ms every
-     3 s to resend its settings. This must be removed, or the step pulses must come
-     from a hardware timer (step 5a). Otherwise the stepper stalls for 25 ms at a
-     time and can lose steps.
+     3 s to resend its settings. The step pulses now come from a timer interrupt
+     (2026-10-31), so this no longer stalls the motors; it only delays spool speed
+     updates by up to 25 ms.
  10. The Pi's heartbeat rate and the Teensy's timeout are linked. If the heartbeat
      drops below about 4 per second, the spool will cut out even though nothing is
      wrong.
@@ -383,13 +1064,12 @@ System
 
   - Known since 2026-10-24: TB6600 driver, 17HS15-1504D-E1K and 17HS19-2004D-E1K
     motors, 1000 PPR encoders (section 4).
-  - Which of the two motors drives the spool, and what the other one is for.
-  - Gear ratio between motor and spool (or direct drive).
-  - TB6600 DIP switch settings: microstepping and current (1.5 A for the 17HS15,
-    2.0 A for the 17HS19).
+  - Known since 2026-10-31: the 17HS19-2004D-E1000 (encoder) drives the spool, direct
+    1:1, both TB6600s at 1/16 step. Still open: what the second motor is for, and
+    which motor model it is (sets its TB6600 current).
   - Known since 2026-10-24: signal voltage is 3.3 V for the TB6600 and the
     17HS15-1504D-E1K, and 5 V for the 17HS19-2004D-E1K. Encoders are built in.
-  - Whether the encoder wires go to the Teensy (needed for the cable count and
-    stall check), and the encoder output type (differential or single-ended).
+  - Known since 2026-10-31: the encoder is differential and goes to the Teensy through
+    an AM26C32 + 74LVC245.
   - Cable outer diameter and length loaded on the spool.
   - E-stop button model (does it have two normally-closed contacts?).
