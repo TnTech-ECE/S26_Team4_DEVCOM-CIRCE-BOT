@@ -354,7 +354,7 @@ batteries capable of sustaining at least 20 minutes of continuous operation. Add
 budget will account for software development tools, including licenses and simulation software,
 and a contingency fund to account for part replacement, design changes, or unforeseen expenses.
  
-![Table 1: Development Expenses](budget.png)
+![Table 1: Development Expenses](Proposal_images/budget.png)
  
  
 ---
@@ -457,7 +457,7 @@ autonomous rover for US Army DEVCOM. As such, there are several internal and ext
 the team must meet as they are listed below. To accomplish and meet these deadlines, the team
 plans to set realistic stretch deadlines to ensure goals are met ahead of schedule.
  
-![Proposed Gantt Chart](gantt_chart.png)
+![Proposed Gantt Chart](Proposal_images/gantt_chart.png)
  
 - **Conceptual Design** (Internal milestone): March 25th, 2026
 - **Detailed Design** (Internal milestone): April 24th, 2026
